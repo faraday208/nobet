@@ -1,0 +1,235 @@
+"""Claude Code oturumlarini tarar ve tek bir durum tablosu uretir.
+
+Iki kaynagi birlestirir:
+
+  1. ``~/.claude/projects/<proje>/<session>.jsonl`` — gecmis, baslik, son gorev,
+     tool dagilimi, token kullanimi. Claude Code bunlari zaten yaziyor.
+  2. ``~/.claude/session-events.jsonl`` — anlik durum (izin bekliyor mu, durdu
+     mu, kapandi mi). Yalnizca hook'un gordugu bilgi; bkz.
+     ``hooks/session-log.ps1``.
+
+Salt okunur: hicbir oturuma, transcript'e veya ayara dokunmaz.
+"""
+
+import collections
+import glob
+import json
+import os
+import time
+
+#: Bu pencerenin disindaki oturumlar "kapanmis" sayilir ve listelenmez.
+DEFAULT_WINDOW_HOURS = 12
+
+#: Transcript'e bu sureden daha yeni yazildiysa oturum aktif calisiyor demektir.
+LIVE_SECONDS = 45
+# Compact islemi transcript'e satir yazmadan dakikalarca surebilir; PreCompact
+# gorulen oturumu bu sure boyunca calisiyor say.
+COMPACT_SECONDS = 300
+
+#: Cok buyuk transcript'lerde (onlarca MB olabilir) bastaki satirlar ilgisiz.
+TAIL_LINES = 1200
+
+#: Hook gunlugunden okunacak son olay sayisi.
+EVENT_TAIL_LINES = 4000
+
+
+def claude_home():
+    """``~/.claude`` yolu. Test icin CLAUDE_HOME ile degistirilebilir."""
+    override = os.environ.get("CLAUDE_HOME")
+    if override:
+        return override
+    return os.path.join(os.path.expanduser("~"), ".claude")
+
+
+def projects_dir():
+    return os.path.join(claude_home(), "projects")
+
+
+def events_path():
+    return os.path.join(claude_home(), "session-events.jsonl")
+
+
+def _tail(path, limit):
+    """Dosyanin son ``limit`` satiri. Okunamayan dosya bos liste doner.
+
+    ``utf-8-sig``: Windows PowerShell 5.1'in ``Add-Content -Encoding utf8``'i yeni
+    dosyanin basina BOM yazar; duz ``utf-8`` ile ilk satir JSON olarak okunamaz.
+    """
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as fh:
+            lines = fh.readlines()
+    except OSError:
+        return []
+    return lines[-limit:] if len(lines) > limit else lines
+
+
+def read_events(path=None):
+    """Hook olaylarini ``session_id -> son olay`` seklinde toplar."""
+    path = path or events_path()
+    latest = {}
+    if not os.path.exists(path):
+        return latest
+    for line in _tail(path, EVENT_TAIL_LINES):
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue  # eszamanli yazimda bozulan satiri atla
+        sid = event.get("sid")
+        if sid:
+            latest[sid] = event
+    return latest
+
+
+def classify(idle_seconds, event):
+    """Oturumun su anki durumu -> ``(state, aciklama)``.
+
+    Sira onemli: once "beni bekliyor" (aksiyon gerektiren tek durum), sonra
+    oturumun kapanip kapanmadigi, sonra canli calisma, sonra durmus/bosta.
+    """
+    event = event or {}
+    name = event.get("event")
+    message = event.get("msg") or ""
+
+    if name == "Notification":
+        low = message.lower()
+        if "waiting for your input" in low:
+            return "waiting", "girdi bekliyor"
+        if "permission" in low or "approve" in low:
+            return "permission", "izin bekliyor"
+        return "waiting", message[:60] or "dikkat istiyor"
+
+    if name == "SessionEnd":
+        # Canlilik kontrolunden ONCE: kapanan terminalin transcript'i saniyeler
+        # once yazilmis olur, yoksa kapali oturum bir sure "calisiyor" gorunur.
+        reason = event.get("reason") or ""
+        if reason in ("clear", "resume"):
+            # Oturum kapanmadi; ayni terminalde gecmisi sifirlayip devam ediyor.
+            return "restarted", "yeniden basladi"
+        return "closed", "kapandi (%s)" % (reason or "?")
+
+    if name == "PreCompact" and idle_seconds < COMPACT_SECONDS:
+        # Compact dakikalarca surebilir ve o sirada transcript'e satir yazilmaz;
+        # normal canlilik esigi kullanilirsa calisan oturum "bosta" gorunur.
+        return "running", "baglam budaniyor"
+
+    if idle_seconds < LIVE_SECONDS:
+        return "running", "calisiyor"
+
+    if name == "Stop":
+        return "done", "isini bitirdi"
+
+    return "idle", "bosta"
+
+
+def _parse_transcript(path):
+    """Bir transcript dosyasindan ilgilendigimiz alanlari toplar."""
+    out = {
+        "title": None,
+        "last_prompt": None,
+        "cwd": None,
+        "branch": None,
+        "mode": None,
+        "messages": 0,
+        "tools": collections.Counter(),
+        "last_tool": None,
+        "tokens": 0,
+    }
+
+    for line in _tail(path, TAIL_LINES):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+
+        kind = entry.get("type")
+        if kind == "ai-title":
+            out["title"] = entry.get("aiTitle")
+        elif kind == "last-prompt":
+            out["last_prompt"] = entry.get("lastPrompt")
+        elif kind == "permission-mode":
+            out["mode"] = entry.get("permissionMode")
+        elif kind == "assistant":
+            out["messages"] += 1
+            out["cwd"] = entry.get("cwd") or out["cwd"]
+            out["branch"] = entry.get("gitBranch") or out["branch"]
+
+            message = entry.get("message") or {}
+            usage = message.get("usage") or {}
+            if usage:
+                # Context doluluk gostergesi: son istegin tasidigi girdi.
+                out["tokens"] = (
+                    usage.get("input_tokens", 0)
+                    + usage.get("cache_read_input_tokens", 0)
+                    + usage.get("cache_creation_input_tokens", 0)
+                )
+
+            content = message.get("content")
+            if isinstance(content, list):
+                for block in content:
+                    if isinstance(block, dict) and block.get("type") == "tool_use":
+                        name = block.get("name")
+                        out["tools"][name] += 1
+                        out["last_tool"] = name
+
+    return out
+
+
+def _count_children(transcript_path):
+    """Oturumun yanindaki alt ajan ve workflow transcript'lerini sayar.
+
+    Claude Code bunlari ``<session-id>/subagents/`` altinda tutuyor.
+    """
+    side = transcript_path[:-6]  # .jsonl uzantisini at
+    if not os.path.isdir(side):
+        return 0, 0
+    subagents = len(glob.glob(os.path.join(side, "subagents", "*.jsonl")))
+    workflows = len(glob.glob(os.path.join(side, "subagents", "workflows", "*")))
+    return subagents, workflows
+
+
+#: Panoda gorunecek sira: aksiyon gerektiren once, kapanmis oturum en sonda.
+STATE_ORDER = {"permission": 0, "waiting": 1, "running": 2, "restarted": 3,
+               "done": 4, "idle": 5, "closed": 6}
+
+
+def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None):
+    """Pencere icindeki tum oturumlari tarar, siralanmis kayit listesi doner."""
+    now = now or time.time()
+    cutoff = now - window_hours * 3600
+    events = read_events()
+    rows = []
+
+    for path in glob.glob(os.path.join(projects_dir(), "*", "*.jsonl")):
+        try:
+            mtime = os.path.getmtime(path)
+        except OSError:
+            continue
+        if mtime < cutoff:
+            continue
+
+        parsed = _parse_transcript(path)
+        if parsed["messages"] == 0:
+            continue  # hic konusulmamis oturum kaydi
+
+        sid = os.path.basename(path)[:-6]
+        idle_seconds = int(now - mtime)
+        subagents, workflows = _count_children(path)
+        state, label = classify(idle_seconds, events.get(sid))
+
+        rec = dict(parsed)
+        rec["tools"] = dict(parsed["tools"].most_common(6))
+        rec.update(
+            sid=sid,
+            short=sid[:8],
+            path=path,
+            project=os.path.basename(os.path.dirname(path)),
+            idle_seconds=idle_seconds,
+            subagents=subagents,
+            workflows=workflows,
+            state=state,
+            state_label=label,
+        )
+        rows.append(rec)
+
+    rows.sort(key=lambda r: (STATE_ORDER.get(r["state"], 9), r["idle_seconds"]))
+    return rows

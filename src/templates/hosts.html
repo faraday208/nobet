@@ -1,0 +1,17 @@
+<dialog class="add-host" id="add-host" aria-labelledby="add-title">
+  <form class="add-form" id="add-form" novalidate>
+    <h2 class="add-title" id="add-title">{{ADD_TITLE}}</h2>
+    <label class="add-label" for="add-alias">{{ADD_ALIAS}}</label>
+    <input class="add-input" id="add-alias" name="alias" list="ssh-aliases"
+           autocomplete="off" autocapitalize="off" spellcheck="false"
+           placeholder="devbox" aria-describedby="add-help">
+    <p class="add-help" id="add-help">{{ADD_HELP}}</p>
+    <datalist id="ssh-aliases"></datalist>
+    <p class="add-result" id="add-result" role="status" aria-live="polite"></p>
+    <div class="add-actions">
+      <button type="button" class="btn btn-ghost" data-action="close">{{BTN_CLOSE}}</button>
+      <button type="button" class="btn" data-action="test">{{BTN_TEST}}</button>
+      <button type="submit" class="btn btn-primary">{{BTN_ADD}}</button>
+    </div>
+  </form>
+</dialog>

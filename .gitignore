@@ -1,0 +1,25 @@
+# Izin listesi: depoya yalnizca asagida acilanlar girer. Kokte yeni bir dosya
+# ya da klasor yayinlanacaksa buraya bilerek eklenir; yerel not, cikti ya da
+# ozel veri boylece kendiliginden depoya sizmaz.
+/*
+!/src/
+!/tests/
+!/hooks/
+!/bin/
+!/README.md
+!/CHANGELOG.md
+!/LICENSE
+!/.gitignore
+!/.gitattributes
+
+# Acilan klasorlerin icinde de derleme ciktisi girmez
+__pycache__/
+*.py[cod]
+
+# Panonun kendisi ciktidir, kaynak degil
+session-dash.html
+*.html.bak
+
+# Nokta ile baslayan klasorler (.claude, .impeccable, .github...) hicbir
+# derinlikte depoya girmez. Son satirda durur ki yukaridaki izinler bunu ezmesin.
+.*/

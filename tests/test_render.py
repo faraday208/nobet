@@ -1,0 +1,689 @@
+"""render modulunun testleri — bicimleme, kacis ve tema butunlugu."""
+
+import re
+import unittest
+
+from src import render
+
+
+def record(**overrides):
+    base = {
+        "sid": "abcdef12-3456", "short": "abcdef12",
+        "project": "C--Workspace-demo", "cwd": "C:\\Workspace\\demo",
+        "title": "Ornek oturum", "last_prompt": "ornek gorev",
+        "branch": "main", "mode": "auto",
+        "messages": 12, "tokens": 250_000, "tools": {"Bash": 8, "Edit": 3},
+        "idle_seconds": 90, "subagents": 0, "workflows": 0,
+        "state": "idle", "state_label": "bosta",
+    }
+    base.update(overrides)
+    return base
+
+
+class FormatTests(unittest.TestCase):
+    def test_formatAge_underOneMinute_showsSeconds(self):
+        self.assertEqual("45 sn", render.format_age(45))
+
+    def test_formatAge_underOneHour_showsMinutes(self):
+        self.assertEqual("12 dk", render.format_age(12 * 60 + 30))
+
+    def test_formatAge_overOneHour_showsHoursAndMinutes(self):
+        self.assertEqual("2 sa 05 dk", render.format_age(2 * 3600 + 5 * 60))
+
+    def test_formatAge_exactHour_omitsMinutes(self):
+        self.assertEqual("3 sa", render.format_age(3 * 3600))
+
+    def test_formatTokens_underThousand_showsRawCount(self):
+        self.assertEqual("840", render.format_tokens(840))
+
+    def test_formatTokens_overThousand_showsRoundedThousands(self):
+        self.assertEqual("250K", render.format_tokens(250_400))
+
+    def test_esc_longText_isTruncatedWithEllipsis(self):
+        out = render.esc("x" * 100, limit=10)
+        self.assertEqual(10, len(out))
+        self.assertTrue(out.endswith("…"))
+
+    def test_esc_htmlInPrompt_isEscaped(self):
+        # Son gorev metni kullanicidan gelir; panoya ham enjekte edilmemeli.
+        out = render.esc('<script>alert("x")</script>')
+        self.assertNotIn("<script>", out)
+        self.assertIn("&lt;script&gt;", out)
+
+    def test_esc_multilinePrompt_collapsesWhitespace(self):
+        self.assertEqual("bir iki", render.esc("bir\n\n   iki"))
+
+    def test_projectLabel_withCwd_usesLeafDirectory(self):
+        self.assertEqual("demo", render.project_label(record()))
+
+    def test_projectLabel_withoutCwd_stripsDriverPrefixOnly(self):
+        # Tireler korunur: "hello-world" bolunmemeli.
+        self.assertEqual("Workspace-demo",
+                         render.project_label(record(cwd=None)))
+
+    def test_projectLabel_hyphenatedProjectName_isNotSplit(self):
+        rec = record(cwd=None, project="C--Workspace-hello-world")
+        self.assertEqual("Workspace-hello-world", render.project_label(rec))
+
+
+class RenderRowTests(unittest.TestCase):
+    def test_renderRow_waitingState_usesAttentionTone(self):
+        html = render.render_row(record(state="waiting"))
+        self.assertIn('data-group="attn"', html)
+        self.assertIn("Seni bekliyor", html)
+
+    def test_renderRow_closedState_usesFadedIdleTone(self):
+        html = render.render_row(record(state="closed"))
+        self.assertIn('data-group="closed"', html)
+        self.assertIn("Kapandı", html)
+
+    def test_renderRow_unknownState_fallsBackToIdleTone(self):
+        html = render.render_row(record(state="beklenmedik"))
+        self.assertIn('data-group="idle"', html)
+
+    def test_renderRow_tokensBelowWindow_scalesLoadBar(self):
+        html = render.render_row(record(tokens=250_000), context_window=1_000_000)
+        self.assertIn("width:25%", html)
+
+    def test_renderRow_tokensAboveWindow_clampsLoadBarAtFull(self):
+        html = render.render_row(record(tokens=3_000_000), context_window=1_000_000)
+        self.assertIn("width:100%", html)
+
+    def test_renderRow_withChildren_showsChips(self):
+        html = render.render_row(record(subagents=2, workflows=1))
+        self.assertIn("2 alt ajan", html)
+        self.assertIn("1 workflow", html)
+
+    def test_stateLabels_useTurkishCapitals(self):
+        labels = {meta[0] for meta in render.STATE_META.values()}
+        self.assertEqual({"İzin bekliyor", "Seni bekliyor", "Çalışıyor",
+                          "Yeniden başladı", "Bitirdi", "Boşta", "Kapandı"}, labels)
+
+    def test_renderRow_topThreeToolsOnly(self):
+        html = render.render_row(record(tools={"Read": 88, "Edit": 42, "Bash": 31,
+                                               "Grep": 5}))
+        self.assertIn("Read 88 · Edit 42 · Bash 31", html)
+        self.assertNotIn("Grep", html)
+
+    def test_renderRow_contextCell_isOneLineLabel(self):
+        html = render.render_row(record(tokens=412_000))
+        self.assertIn("412K · %41", html)
+
+    def test_renderRow_hostCellOnlyWhenShown(self):
+        rec = record(host="devbox")
+        self.assertIn('data-host="devbox"', render.render_row(rec))
+        self.assertNotIn('class="c-host"', render.render_row(rec))
+        self.assertIn('<td class="c-host">devbox</td>',
+                      render.render_row(rec, show_host=True))
+
+    def test_renderRow_narrowScreenItems_carryProjectAndMessages(self):
+        html = render.render_row(record(messages=12))
+        meta = html.split('class="t-meta"')[1].split("</td>")[0]
+        self.assertIn('<span class="m-narrow m-proj">demo</span>', meta)
+        self.assertIn('<span class="m-narrow">12 mesaj</span>', meta)
+
+    def test_renderRow_narrowProject_isEscaped(self):
+        html = render.render_row(record(cwd=None, project="C--<b>x"))
+        meta = html.split('class="t-meta"')[1].split("</td>")[0]
+        self.assertNotIn("<b>", meta)
+        self.assertIn("&lt;b&gt;", meta)
+
+    def test_renderRow_noPlaceholderRemains(self):
+        html = render.render_row(record())
+        self.assertEqual([], re.findall(r"\{\{[A-Z_]+\}\}", html))
+
+
+class FillTests(unittest.TestCase):
+    def test_fill_valueHoldsPlaceholderText_staysVerbatim(self):
+        out = render.fill("{{A}}|{{B}}", {"A": "{{B}}", "B": "x"})
+        self.assertEqual("{{B}}|x", out)
+
+    def test_fill_unknownField_isKept(self):
+        self.assertEqual("{{YOK}} ok", render.fill("{{YOK}} {{A}}", {"A": "ok"}))
+
+    def test_fill_backslashInValue_isNotInterpreted(self):
+        out = render.fill("{{A}}", {"A": r"C:\yeni\1\g<0>"})
+        self.assertEqual(r"C:\yeni\1\g<0>", out)
+
+    def test_renderRow_titleLooksLikeField_staysVerbatim(self):
+        html = render.render_row(record(title="{{TOKENS_RAW}}", tokens=250_000))
+        self.assertIn("{{TOKENS_RAW}}", html)
+        self.assertEqual(1, html.count("250,000"))
+
+    def test_renderRow_backslashPaths_areNotMangled(self):
+        html = render.render_row(record(
+            cwd=r"C:\yeni\1", title=r"C:\yeni\1\g<0>", project="C--yeni-1"))
+        self.assertIn(r"C:\yeni\1\g&lt;0&gt;", html)
+        self.assertNotIn("\x01", html)
+
+
+class RenderTests(unittest.TestCase):
+    def test_render_noSessions_showsEmptyState(self):
+        html = render.render([], window_hours=12)
+        self.assertIn("Son 12 saatte açılmış bir oturum yok", html)
+
+    def test_render_mixedStates_countsSummaryBuckets(self):
+        rows = [record(state="waiting"), record(state="running"),
+                record(state="idle"), record(state="done")]
+
+        html = render.render(rows)
+
+        summary = html.split('class="summary"')[1].split("</p>")[0]
+        self.assertIn("<b>1</b> seni bekliyor", summary)
+        self.assertIn("<b>1</b> çalışıyor", summary)
+        self.assertIn("<b>1</b> bitirdi", summary)
+        self.assertIn("<b>1</b> boşta", summary)
+
+    def test_render_closedAndRestarted_joinExistingSummaryBuckets(self):
+        # Ozet seridin uc sayisi satir sayisini tutmali: yeni durumlar da
+        # mevcut kovalara girer.
+        rows = [record(state="restarted"), record(state="closed")]
+
+        html = render.render(rows)
+
+        summary = html.split('class="summary"')[1].split("</p>")[0]
+        self.assertNotIn("seni bekliyor", summary)
+        self.assertIn("<b>1</b> çalışıyor", summary)
+        self.assertIn("<b>1</b> kapandı", summary)
+
+    def test_render_default_includesAutoRefresh(self):
+        self.assertIn('http-equiv="refresh"', render.render([]))
+
+    def test_render_snapshot_omitsAutoRefresh(self):
+        html = render.render([], snapshot=True)
+        self.assertNotIn('http-equiv="refresh"', html)
+        self.assertIn("anlık görüntüdür", html)
+
+    def test_render_noPlaceholderRemains(self):
+        html = render.render([record()])
+        self.assertEqual([], re.findall(r"\{\{[A-Z_]+\}\}", html))
+
+    def test_render_summary_attentionPartIsAmber(self):
+        html = render.render([record(state="permission"), record(state="running")])
+        self.assertIn('<span class="is-attn"><b>1</b> seni bekliyor</span>', html)
+        calm = render.render([record(state="running")])
+        self.assertNotIn('class="is-attn"', calm)
+
+    def test_render_summary_nothingWaiting_saysSoWithoutAmber(self):
+        html = render.render([record(state="running")])
+        summary = html.split('class="summary"')[1].split("</p>")[0]
+        self.assertIn("Seni bekleyen yok", summary)
+        self.assertNotIn("is-attn", summary)
+        self.assertTrue(summary.lstrip('>').lstrip().startswith(
+            '<span class="is-calm">Seni bekleyen yok</span>'))
+
+    def test_render_summary_someoneWaiting_hasNoCalmNote(self):
+        html = render.render([record(state="waiting")])
+        self.assertNotIn("Seni bekleyen yok", html)
+
+    def test_render_summary_showsContextAndChildren(self):
+        html = render.render([record(tokens=500_000, subagents=3, workflows=1),
+                              record(tokens=458_000)])
+        self.assertIn("Toplam bağlam <b>958K</b>", html)
+        self.assertIn("<b>3</b> alt ajan", html)
+        self.assertIn("<b>1</b> workflow", html)
+
+    def test_render_waiting_titleAndFaviconCarryCount(self):
+        html = render.render([record(state="permission"), record(state="waiting"),
+                              record(state="idle")])
+        self.assertIn("<title>(2) Nöbet</title>", html)
+        self.assertIn("%3Ccircle", html)  # amber nokta varyanti
+
+    def test_render_nothingWaiting_plainTitleAndFavicon(self):
+        html = render.render([record(state="running")])
+        self.assertIn("<title>Nöbet</title>", html)
+        self.assertNotIn("%3Ccircle", html)
+
+    def test_render_attentionStrip_onlyWhenSomeoneWaits(self):
+        self.assertNotIn('class="attn"', render.render([record(state="running")]))
+        html = render.render([record(state="waiting", title="Bekleyen iş")])
+        strip = html.split('class="attn"')[1].split("</section>")[0]
+        self.assertIn("Seni bekleyenler", strip)
+        self.assertIn("Bekleyen iş", strip)
+
+    def test_render_attentionStrip_permissionComesFirst(self):
+        html = render.render([record(state="waiting", title="ikinci"),
+                              record(state="permission", title="birinci")])
+        strip = html.split('class="attn"')[1].split("</section>")[0]
+        self.assertLess(strip.index("birinci"), strip.index("ikinci"))
+
+    def test_render_rowsCarryGroupAndHostAttributes(self):
+        html = render.render([record(state="permission", host="devbox"),
+                              record(state="closed", host="laptop")])
+        self.assertIn('data-group="attn" data-host="devbox"', html)
+        self.assertIn('data-group="closed" data-host="laptop"', html)
+
+    def test_render_hostColumn_onlyWithMoreThanOneMachine(self):
+        rows = [record(host="laptop")]
+        self.assertNotIn(">Makine</th>", render.render(rows, hosts=[LOCAL]))
+        self.assertIn(">Makine</th>", render.render(rows, hosts=[LOCAL, REMOTE]))
+
+    def test_render_noExternalUrls(self):
+        # Snapshot cevrimdisi acilir: harici font/CDN/ag kaynagi olmamali.
+        pages = (render.render([record(state="waiting")], hosts=[LOCAL, REMOTE, DOWN],
+                               server={"token": "t"}),
+                 render.render([record()], snapshot=True))
+        for html in pages:
+            self.assertNotIn("http://", html)
+            self.assertNotIn("https://", html)
+            self.assertNotIn("fonts.googleapis", html)
+
+    def test_render_document_startsWithDoctypeAndCharset(self):
+        html = render.render([])
+        self.assertTrue(html.startswith('<!doctype html>\n<html lang="tr">'))
+        self.assertIn('<meta charset="utf-8">', html)
+        self.assertIn('name="viewport"', html)
+
+    def test_render_emptyState_hasHint(self):
+        html = render.render([])
+        self.assertIn("Claude Code&#x27;da bir oturum açtığında", html.replace(
+            "Claude Code'da", "Claude Code&#x27;da"))
+        self.assertNotIn("<table", html)
+
+    def test_render_fileMode_hasNoFilterBarOrButtons(self):
+        html = render.render([record()], hosts=[LOCAL, REMOTE])
+        self.assertNotIn("data-filter", html)
+        self.assertNotIn("<button", html)
+
+    def test_render_serverMode_hasFilterTabsWithCounts(self):
+        html = render.render([record(state="waiting"), record(state="idle")],
+                             hosts=[LOCAL, REMOTE], server={"token": "t"})
+        self.assertIn('data-filter="all" aria-pressed="true">Tümü<i>2</i>', html)
+        self.assertIn('data-filter="attn" aria-pressed="false">Bekleyen<i>1</i>', html)
+        self.assertIn('id="host-filter"', html)
+
+    def test_render_serverMode_singleMachineHasNoMachineSelect(self):
+        html = render.render([record()], hosts=[LOCAL], server={"token": "t"})
+        self.assertNotIn('id="host-filter"', html)
+
+    def test_render_downMachine_warningLinksToMachinesSection(self):
+        for server in (None, {"token": "t"}):
+            html = render.render([record()], hosts=[LOCAL, DOWN], server=server)
+            self.assertIn('<a class="down" href="#makineler">', html)
+            self.assertIn("buildbox erişilemedi · 45 sn sonra tekrar", html)
+            self.assertIn('id="makineler"', html)
+
+    def test_render_downMachine_scriptInErrorLabelAndTitleIsEscaped(self):
+        down = dict(DOWN, label="<script>x()</script>",
+                    error="<script>alert(1)</script>")
+        html = render.render([record(state="waiting", title="<script>t()</script>")],
+                             hosts=[LOCAL, down], server={"token": "t"})
+        self.assertNotIn("<script>alert", html)
+        self.assertNotIn("<script>x()", html)
+        self.assertNotIn("<script>t()", html)
+        self.assertEqual(1, html.count("<script>"))  # yalnizca sunucu betigi
+
+    def test_render_serverMode_topbarHookButtonOnlyWhenLocalHookMissing(self):
+        html = render.render([], hosts=[LOCAL], server={"token": "t"})
+        top = html.split("</header>")[0]
+        self.assertIn('data-action="install-hook" data-alias="local"', top)
+        self.assertIn('data-action="open-add"', top)
+        hooked = render.render([], hosts=[dict(LOCAL, hook=True)], server={"token": "t"})
+        self.assertNotIn("install-hook", hooked.split("</header>")[0])
+
+    def test_render_snapshot_showsTimestampAndNoButtons(self):
+        html = render.render([record()], snapshot=True, now=0, hosts=[LOCAL])
+        self.assertIn("anlık görüntü · ", html)
+        self.assertNotIn("<button", html)
+
+    def test_render_fileMode_showsRefreshNote(self):
+        self.assertIn("sn&#x27;de bir yenilenir", render.render([]).replace(
+            "sn'de", "sn&#x27;de"))
+
+    def test_render_everyColorTokenIsDefinedOnBareRoot(self):
+        """Yalnizca media/[data-theme] icinde tanimlanan renk, temasiz gorunumde
+        uygulanmaz ve sayfa bir temanin metnini digerinin zemininde gosterir."""
+        html = render.render([record()])
+        bare_root = re.search(r":root \{(.*?)\n  \}", html, re.S).group(1)
+        defined = set(re.findall(r"--([a-z-]+):", bare_root))
+        used = set(re.findall(r"var\(--([a-z-]+)\)", html))
+
+        # --tone ve --tone-bg satir siniflarindan gelir, kokte tanimli degildir.
+        missing = used - defined - {"tone", "tone-bg"}
+        self.assertEqual(set(), missing)
+
+    def test_render_bodyPaintsExplicitBackground(self):
+        # Saydam body, host'un temasini odunc alir.
+        html = render.render([])
+        body_rule = re.search(r"\n  body \{(.*?)\n  \}", html, re.S).group(1)
+        self.assertIn("background: var(--bg)", body_rule)
+
+    def test_render_tagsAreBalanced(self):
+        html = render.render([record(), record(state="waiting")])
+        for tag in ("div", "table", "tr", "td", "section", "span", "p", "ul", "li"):
+            opened = len(re.findall(r"<%s[ >]" % tag, html))
+            closed = len(re.findall(r"</%s>" % tag, html))
+            self.assertEqual(opened, closed, "%s dengesiz" % tag)
+
+
+LOCAL = {"alias": "local", "label": "laptop", "local": True, "ok": True,
+         "count": 2, "ms": 40, "hook": False}
+REMOTE = {"alias": "devbox", "label": "devbox", "ok": True, "count": 14,
+          "ms": 320, "hook": False, "hostname": "devbox"}
+DOWN = {"alias": "buildbox", "label": "buildbox", "ok": False,
+        "error": "ssh: connect to host buildbox port 22: timed out", "retry_in": 45}
+
+
+class HostRenderTests(unittest.TestCase):
+    def test_formatMs_underSecond_showsMilliseconds(self):
+        self.assertEqual("320 ms", render.format_ms(320))
+
+    def test_formatMs_overSecond_usesTurkishDecimalComma(self):
+        self.assertEqual("1,7 sn", render.format_ms(1700))
+
+    def test_render_onlyLocalMachine_isUnchangedFromSingleMachineView(self):
+        # Uzak makine eklenmemisse pano bugunku haliyle ayni kalmali.
+        rows = [record(host="laptop")]
+        self.assertEqual(render.render(rows, now=0),
+                         render.render(rows, now=0, hosts=[LOCAL]))
+
+    def test_render_multipleMachines_showsStripAndRowHost(self):
+        html = render.render([record(host="devbox")], hosts=[LOCAL, REMOTE, DOWN])
+        self.assertIn('id="makineler"', html)
+        self.assertIn('<td class="c-host">devbox</td>', html)
+        self.assertIn("bağlı · 320 ms", html)
+        self.assertIn("bu makine", html)
+        self.assertIn('<td class="num">14</td>', html)
+        self.assertIn("erişilemedi · 45 sn sonra tekrar", html)
+        self.assertIn("hook yok", html)
+
+    def test_render_downMachine_errorIsEscapedInTitle(self):
+        down = dict(DOWN, error='<img src=x onerror="alert(1)">')
+        html = render.render([], hosts=[LOCAL, down])
+        self.assertNotIn("<img", html)
+        self.assertIn("&lt;img", html)
+
+    def test_render_hostLabel_isEscaped(self):
+        html = render.render([record(host="<b>x</b>")], hosts=[LOCAL, REMOTE])
+        self.assertNotIn("<b>x</b>", html)
+
+    def test_render_fileMode_hasNoButtonsOrScript(self):
+        html = render.render([record()], hosts=[LOCAL, REMOTE])
+        self.assertNotIn("<script", html)
+        self.assertNotIn("data-action", html)
+        self.assertIn('http-equiv="refresh"', html)
+
+    def test_render_serverMode_machinesTableShowsHookState(self):
+        html = render.render([], hosts=[dict(LOCAL, hook=True), REMOTE],
+                             server={"token": "t"})
+        self.assertIn(">kurulu<", html)
+        self.assertIn(">eksik<", html)
+
+    def test_render_missingHook_isNeutralNotAmber(self):
+        html = render.render([], hosts=[LOCAL, REMOTE], server={"token": "t"})
+        self.assertIn('class="h-hook is-missing"', html)
+        rule = re.search(r"\.h-hook\.is-missing \{(.*?)\}", html).group(1)
+        self.assertNotIn("amber", rule)
+        self.assertIn("var(--mute)", rule)
+
+    def test_render_serverMode_addsTokenDialogAndScript(self):
+        html = render.render([record()], hosts=[LOCAL], server={"token": "abc123"})
+        self.assertIn('name="nobet-token" content="abc123"', html)
+        self.assertIn('data-action="open-add"', html)
+        self.assertIn('id="add-host"', html)
+        self.assertIn("<script>", html)
+        self.assertNotIn('http-equiv="refresh"', html)  # yenilemeyi betik yapar
+
+    def test_render_serverMode_offersHookInstallAndRemove(self):
+        html = render.render([], hosts=[LOCAL, REMOTE], server={"token": "t"})
+        self.assertIn('data-action="install-hook" data-alias="local"', html)
+        self.assertIn('data-action="install-hook" data-alias="devbox"', html)
+        self.assertIn('data-action="remove" data-alias="devbox"', html)
+        self.assertNotIn('data-action="remove" data-alias="local"', html)
+
+    def test_render_snapshot_ignoresServerMode(self):
+        html = render.render([], hosts=[LOCAL, REMOTE], server={"token": "t"},
+                             snapshot=True)
+        self.assertNotIn("<script", html)
+        self.assertNotIn("nobet-token", html)
+
+    def test_render_serverMode_noPlaceholderAndBalancedTags(self):
+        html = render.render([record(host="devbox"), record(state="waiting")],
+                             hosts=[LOCAL, REMOTE, DOWN], server={"token": "t"})
+        self.assertEqual([], re.findall(r"\{\{[A-Z_]+\}\}", html))
+        for tag in ("div", "table", "tr", "td", "section", "span", "p", "dialog",
+                    "form", "button", "ul", "li", "select"):
+            opened = len(re.findall(r"<%s[ >]" % tag, html))
+            closed = len(re.findall(r"</%s>" % tag, html))
+            self.assertEqual(opened, closed, "%s dengesiz" % tag)
+
+    def test_render_serverMode_colorTokensStillDefinedOnBareRoot(self):
+        html = render.render([], hosts=[LOCAL, REMOTE], server={"token": "t"})
+        bare_root = re.search(r":root \{(.*?)\n  \}", html, re.S).group(1)
+        defined = set(re.findall(r"--([a-z-]+):", bare_root))
+        used = set(re.findall(r"var\(--([a-z-]+)\)", html))
+        self.assertEqual(set(), used - defined - {"tone", "tone-bg"})
+
+
+class NotifyRenderTests(unittest.TestCase):
+    EVIL = '"><img src=x onerror=1>'
+
+    def test_serverMode_hasHiddenNotifyToggleLeftOfAddButton(self):
+        html = render.render([record()], server={"token": "t"})
+        self.assertRegex(html, r'<button[^>]*id="notify-toggle"[^>]*\bhidden\b')
+        self.assertIn('data-action="toggle-notify"', html)
+        self.assertLess(html.index('id="notify-toggle"'), html.index('data-action="open-add"'))
+
+    def test_fileAndSnapshotMode_haveNoNotifyToggleOrScript(self):
+        for kwargs in ({}, {"snapshot": True}):
+            html = render.render([record(state="waiting")], **kwargs)
+            self.assertNotIn("notify-toggle", html)
+            self.assertNotIn("showNotification", html)
+
+    def test_attentionRowAndTableRow_carrySidAndState(self):
+        html = render.render([record(state="permission")], server={"token": "t"})
+        strip = html.split('class="attn"')[1].split("</section>")[0]
+        self.assertIn('data-sid="abcdef12-3456"', strip)
+        self.assertIn('data-state="permission"', strip)
+        table = html.split('id="sessions"')[1]
+        self.assertIn('data-sid="abcdef12-3456" data-state="permission"', table)
+
+    def test_attentionRow_escapesAttributeValues(self):
+        html = render.render([record(state="waiting", title=self.EVIL,
+                                     last_prompt=self.EVIL, host=self.EVIL)])
+        strip = html.split('class="attn"')[1].split("</section>")[0]
+        self.assertNotIn('"><img', strip)
+        self.assertIn('data-title="&quot;&gt;&lt;img src=x onerror=1&gt;"', strip)
+
+    def test_attentionRow_taskLimitedTo120(self):
+        html = render.render([record(state="waiting", last_prompt="a" * 300)])
+        value = re.search(r'data-task="([^"]*)"', html).group(1)
+        self.assertLessEqual(len(value), 120)
+
+    def test_serveScript_containsNotificationLogic(self):
+        script = render.load_template("serve.js")
+        self.assertIn("showNotification", script)
+        self.assertIn("nobet-notified", script)
+
+
+TURKISH_ONLY = ("bekliyor", "Çalışıyor", "Makineler", "oturum", "Bildirim",
+                "erişilemedi", "Tümü", "sn sonra", "Seni", "Bağlam", "Mesaj<",
+                "Kapandı", "Bitirdi", "Boşta", "anlık", "yenilenir", "Kaynak:")
+
+
+class EnglishRenderTests(unittest.TestCase):
+    def pages(self):
+        rows = [dict(r, title="Sample session", last_prompt="sample task") for r in (
+            record(state="permission", host="devbox", subagents=1, workflows=2),
+            record(state="waiting"), record(state="running"),
+            record(state="done"), record(state="idle"), record(state="closed"))]
+        hosts = [LOCAL, REMOTE, DOWN]
+        return {
+            "server": render.render(rows, hosts=hosts, server={"token": "t"}, lang="en"),
+            "file": render.render(rows, hosts=hosts, lang="en"),
+            "snapshot": render.render(rows, snapshot=True, now=0, hosts=hosts, lang="en"),
+            "empty": render.render([], server={"token": "t"}, lang="en"),
+        }
+
+    def visible_text(self, html):
+        """Betik ve stil disindaki metin (CSS yorumlari Turkce kalabilir)."""
+        html = re.sub(r"<style>.*?</style>", "", html, flags=re.S)
+        return re.sub(r"<script>.*?</script>", "", html, flags=re.S)
+
+    def test_english_noTurkishWordsInVisibleMarkup(self):
+        for name, html in self.pages().items():
+            text = self.visible_text(html)
+            for word in TURKISH_ONLY:
+                self.assertNotIn(word, text, "%s: %r" % (name, word))
+
+    def test_english_scriptAndCssHaveNoTurkishPhrases(self):
+        html = self.pages()["server"]
+        script = html.split("window.NOBET_TEXT = ")[1].split(";\n")[0]
+        for word in ("Bildirim", "Kaldırılıyor", "Kuruluyor", "deneniyor", "Olmadı"):
+            self.assertNotIn(word, script)
+        self.assertNotIn('content: "Oturum', html)
+        self.assertIn('content: "Sessions "', html)
+
+    def test_english_htmlLangAndTitleKeepBrand(self):
+        html = render.render([record(state="permission"), record(state="waiting")],
+                             lang="en")
+        self.assertTrue(html.startswith('<!doctype html>\n<html lang="en">'))
+        self.assertIn("<title>(2) Nöbet</title>", html)
+        self.assertIn("Nöbet</h1>", html)
+
+    def test_english_labelsFollowTheGlossary(self):
+        html = self.pages()["server"]
+        for text in ("Needs permission", "Waiting for you", "Running", "Done", "Idle",
+                     "Closed", "Needs your attention", "Machines", "Connection",
+                     "this machine", "connected · 320 ms",
+                     "buildbox unreachable · retrying in 45 s", "Install hook",
+                     "Remove", "Machine: All", "+ Add machine", "Enable notifications",
+                     "last 12 hours"):
+            self.assertIn(text, html)
+        for tab in ("All", "Waiting", "Running", "Done", "Idle", "Closed"):
+            self.assertRegex(html, r'data-filter="[a-z]+" aria-pressed="[a-z]+">%s<i>' % tab)
+        self.assertIn('data-confirm="Install?"', html)
+        self.assertIn('data-confirm="Sure?"', html)
+
+    def test_english_summaryAndMeta(self):
+        rows = [record(state="permission", subagents=1, workflows=2, messages=1),
+                record(state="running", subagents=2), record(state="idle")]
+        html = render.render(rows, lang="en")
+        summary = html.split('class="summary"')[1].split("</p>")[0]
+        self.assertIn("<b>1</b> waiting for you", summary)
+        self.assertIn("<b>1</b> running", summary)
+        self.assertIn("<b>3</b> subagents", summary)
+        self.assertIn("<b>2</b> workflows", summary)
+        self.assertIn("Total context", summary)
+        self.assertIn("1 message<", html)
+        self.assertIn("12 messages<", html)
+        self.assertIn("1 subagent<", html)
+        self.assertIn("2 workflows<", html)
+
+    def test_english_nobodyWaiting(self):
+        html = render.render([record(state="running")], lang="en")
+        self.assertIn("Nobody is waiting for you", html)
+
+    def test_english_formatsAgePercentAndContext(self):
+        html = render.render([record(tokens=412_000, idle_seconds=3960)], lang="en")
+        self.assertIn("412K · 41%", html)
+        self.assertIn("1 h 06 min", html)
+        self.assertIn("412,000 tokens / 1000K window", html)
+
+    def test_english_emptyStateAndFooter(self):
+        html = render.render([], lang="en", window_hours=12)
+        self.assertIn("No sessions opened in the last 12 hours.", html)
+        self.assertIn("Sessions appear here as soon as you open one in Claude Code.", html)
+        self.assertIn("Context bar scaled to a 1M window", html)
+        self.assertIn("Refreshes every 10 s", html)
+
+    def test_english_snapshotNoteUsesIsoDate(self):
+        html = render.render([], snapshot=True, now=0, lang="en")
+        self.assertRegex(html, r"snapshot · \d{4}-\d{2}-\d{2} \d{2}:\d{2}")
+        self.assertIn("This page is a snapshot, frozen at the moment it was generated.", html)
+
+    def test_english_untitledSession(self):
+        html = render.render([record(title="")], lang="en")
+        self.assertIn("(untitled)", html)
+
+    def test_english_dialogIsTranslated(self):
+        html = render.render([], server={"token": "t"}, lang="en")
+        for text in ("Add machine", "SSH alias", "One of the Host names in ~/.ssh/config",
+                     ">Close<", ">Test<", ">Add<"):
+            self.assertIn(text, html)
+
+    def test_unknownLang_fallsBackToTurkish(self):
+        self.assertIn('<html lang="tr">', render.render([], lang="xx"))
+
+    def test_langSwitch_onlyInServerMode(self):
+        server = render.render([record()], server={"token": "t"}, lang="en")
+        self.assertIn('role="group" aria-label="Dil / Language"', server)
+        self.assertIn('data-action="set-lang" data-lang="en" aria-pressed="true" '
+                      'aria-label="English">EN</button>', server)
+        self.assertIn('data-lang="tr" aria-pressed="false" aria-label="Türkçe">TR', server)
+        self.assertLess(server.index('class="lang"'), server.index('id="notify-toggle"'))
+        for kwargs in ({}, {"snapshot": True}, {"snapshot": True, "server": {"token": "t"}}):
+            self.assertNotIn("set-lang", render.render([record()], **kwargs))
+
+    def test_langSwitch_pressedFollowsLanguage(self):
+        html = render.render([], server={"token": "t"})
+        self.assertIn('data-lang="tr" aria-pressed="true"', html)
+        self.assertIn('data-lang="en" aria-pressed="false"', html)
+
+    def test_nobetText_onlyInServerModeAndEscaped(self):
+        for kwargs in ({}, {"snapshot": True}):
+            self.assertNotIn("NOBET_TEXT", render.render([record()], lang="en", **kwargs))
+        html = render.render([record()], server={"token": "t"}, lang="en")
+        data = html.split("window.NOBET_TEXT = ")[1].split(";\n")[0]
+        self.assertNotIn("</", data)
+        self.assertTrue(data.isascii())
+        self.assertIn("Could not reach the server", data)
+        self.assertIn("Needs permission", data)
+        self.assertEqual(1, html.count("<script>"))
+
+    def test_nobetText_isValidJsonWithTurkishEscapes(self):
+        import json
+        html = render.render([record()], server={"token": "t"})
+        data = html.split("window.NOBET_TEXT = ")[1].split(";\n")[0]
+        table = json.loads(data)
+        self.assertEqual("İzin bekliyor", table["state_permission"])
+
+    def test_nobetText_scriptCloseInTextIsEscaped(self):
+        from src import i18n
+        original = i18n.STRINGS["en"]["js_unreachable"]
+        i18n.STRINGS["en"]["js_unreachable"] = "x</script><b>"
+        try:
+            html = render.render([], server={"token": "t"}, lang="en")
+        finally:
+            i18n.STRINGS["en"]["js_unreachable"] = original
+        self.assertEqual(1, html.count("</script>"))
+
+    def test_errorCode_isTranslatedPerLanguage(self):
+        down = dict(DOWN, error="ham metin", error_code="timeout",
+                    error_args={"seconds": 30})
+        en = render.render([], hosts=[LOCAL, down], lang="en")
+        tr = render.render([], hosts=[LOCAL, down])
+        self.assertIn('title="timed out (30 s)"', en)
+        self.assertIn('title="zaman aşımı (30 sn)"', tr)
+        self.assertNotIn("ham metin", en)
+
+    def test_errorCode_unknownCodeOrMissingArgs_showsRawError(self):
+        for extra in ({"error_code": "yok_boyle_kod"},
+                      {"error_code": "timeout", "error_args": {}}):
+            down = dict(DOWN, error="ham metin", **extra)
+            self.assertIn('title="ham metin"',
+                          render.render([], hosts=[LOCAL, down], lang="en"))
+
+    def test_remoteError_withoutCode_staysRaw(self):
+        down = dict(DOWN, error="remote said no")
+        html = render.render([], hosts=[LOCAL, down], lang="en")
+        self.assertIn('title="remote said no"', html)
+
+    def test_english_noPlaceholderAndBalancedTags(self):
+        for name, html in self.pages().items():
+            self.assertEqual([], re.findall(r"\{\{[A-Z_]+\}\}", html), name)
+            for tag in ("div", "table", "tr", "td", "span", "button", "select"):
+                self.assertEqual(len(re.findall(r"<%s[ >]" % tag, html)),
+                                 len(re.findall(r"</%s>" % tag, html)), name + tag)
+
+    def test_serveScript_readsTextsThroughT(self):
+        script = render.load_template("serve.js")
+        self.assertIn("window.NOBET_TEXT", script)
+        self.assertIn('"set-lang"', script)
+        self.assertIn("nobet-lang=", script)
+        for word in ("Kaldırılıyor", "Kuruluyor", "ulaşılamadı", "Bildirimleri aç"):
+            self.assertNotIn(word, script)
+
+
+if __name__ == "__main__":
+    unittest.main()

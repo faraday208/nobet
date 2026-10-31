@@ -1,0 +1,82 @@
+# Changelog
+
+Bu projenin tüm önemli değişiklikleri bu dosyada tutulur.
+Format [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) standardına,
+sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
+
+## [Yayımlanmamış]
+
+### Eklendi
+- Uzak makineler: SSH ile bağlanılan makinelerdeki oturumlar aynı panoda,
+  makine etiketiyle görünür (`remote` modülü). Uzak makineye kurulum gerekmez —
+  tarama kodu `ssh <takma ad> python3 -` ile gönderilir, yalnızca JSON döner
+- Yerel sunucu (`python -m src serve`): panoda "+ PC ekle" formu (Dene / Ekle),
+  makine şeridi, iki adımlı "Hook kur" ve "Kaldır" butonları. Yalnızca
+  `127.0.0.1`'e bağlanır; token, `Host` ve `Origin` denetimi yapar
+- Makine kaydı `~/.claude/nobet-hosts.json` (`hosts` modülü); kimlik bilgisi
+  tutmaz, `~/.ssh/config` takma adlarını kullanır ve öneri olarak sunar
+- Taşınabilir hook `hooks/session-log.py` — PowerShell'siz makinede ps1 ile
+  aynı kaydı yazar; `install --host <takma ad>` ile uzaktan kurulur
+- `install` / `uninstall` / `status` için `--host` seçeneği
+- Erişilemeyen makine 60 saniye geri çekilir; panoda "erişilemedi" görünür
+- `SessionEnd` hook'u — kapatılan terminal panoda sonsuza dek "çalışıyor"
+  görünmüyor artık
+- İki yeni durum: `closed` (kapandı; listenin sonunda, solgun tonda) ve
+  `restarted` (`clear` / `resume` — oturum aynı terminalde devam ediyor)
+- Hook günlüğüne `reason` alanı — `SessionEnd`'in gerekçesi
+- Türkçe ve İngilizce arayüz (`i18n` modülü): sunucu modunda üst çubukta
+  **TR | EN** seçici (seçim çerezde saklanır; yoksa tarayıcı dili, o da yoksa
+  sistem dili); dosya ve snapshot modu için `--lang tr|en` ve `NOBET_LANG`.
+  Pano metinleri, bildirimler, sunucu ve uzak makine hata mesajları iki dilde;
+  komut satırı çıktıları şimdilik Türkçe
+- Masaüstü bildirimi (sunucu modu): bir oturum izin ya da cevap beklemeye yeni
+  geçtiğinde tarayıcı bildirimi gelir; üst çubuktaki **Bildirimleri aç** ile
+  açılıp kapanır. Bildirimi `/sw.js` service worker'ı gösterir, sayfa yenilense
+  de kaybolmaz; pano ön plandayken gösterilmez. Sekme başlığı bekleyen sayısını
+  taşır (`(2) Nöbet`), favicon'a nokta eklenir
+- `PreCompact` olayı artık Nöbet hook'unca kurulur; hook kaydına `trigger`
+  alanı (`manual` / `auto`) yazılır. Olaylardan biri eksik olan eski kurulum
+  "kurulu" sayılmaz; panoda "Hook kur" butonu yeniden görünür
+
+### Değişti
+- Paket klasörü `nobet/` → `src/`; komutlar artık `python -m src`
+- `bin/nobet.cmd` yerel sunucuyu başlatıp panoyu tarayıcıda açıyor
+- Dosya modu (`python -m src`, `--watch`) da kayıtlı uzak makineleri tarıyor
+
+### Düzeltildi
+- Windows'ta ikinci bir Nöbet sunucusu aynı porta sessizce bağlanabiliyordu
+  (`SO_REUSEADDR`); artık "port kullanımda" hatası veriyor
+- Hook girdisi artık deponun klasör adından bağımsız tanınıyor (`--nobet-hook`
+  etiketi); depo başka adla klonlandığında çift kurulum / silinemeyen girdi
+  olmuyor
+- `settings.json`, makine kaydı ve uzak hook script'i atomik yazılıyor: yarıda kalan yazım dosyayı
+  bozmaz, Windows'ta kısa süreli kilitte tekrar denenir, sembolik bağlantı ve
+  izinler korunur
+- Şablon doldurma tek geçişte yapılıyor; oturum başlığındaki `{{...}}` metni
+  artık şablon alanı gibi davranmıyor
+- Hook günlüğünün ilk olayı kaybolmuyor: Windows PowerShell 5.1 yeni dosyanın
+  başına BOM yazıyordu, tarama ilk satırı okuyamıyordu
+
+### Notlar
+- Yeni olayların (`SessionEnd`, `PreCompact`) dinlenmesi ve hook kimliğinin
+  güncellenmesi için `python -m src install` bir kez daha çalıştırılmalı;
+  uzak makinede `python -m src install --host <takma ad>`
+
+## [0.1.0] - 2026-08-19
+
+### Eklendi
+- Açık Claude Code oturumlarını tarayan `scan` modülü — transcript'lerden başlık,
+  son görev, çalışma dizini, dal, mod, tool dağılımı ve bağlam yükü çıkarır
+- Alt ajan ve workflow transcript'lerinin sayımı
+- Durum sınıflandırması: `permission` / `waiting` / `running` / `done` / `idle`
+- HTML pano (`render`) — özet şerit, durum şeritli oturum satırları, bağlam
+  çubuğu; açık ve koyu tema
+- `install` modülü — `Notification`, `Stop`, `SessionStart` hook'larını global
+  `settings.json`'a kurar, yedek alır, yalnızca kendi girdilerini kaldırır
+- `python -m nobet` komut satırı: `dash`, `install`, `uninstall`, `status`;
+  `--watch`, `--snapshot`, `--out`, `--hours` bayrakları
+- `bin/nobet.cmd` başlatıcısı
+- 38 test (`unittest`)
+
+### Notlar
+- `PreToolUse` hook'u bilerek kurulmaz; gerekçe README'de

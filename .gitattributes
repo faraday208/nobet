@@ -1,0 +1,11 @@
+* text=auto
+
+# Windows'un kendi calistirdiklari CRLF kalmali
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Python ve web kaynaklari LF
+*.py  text eol=lf
+*.html text eol=lf
+*.md  text eol=lf
+*.yml text eol=lf
