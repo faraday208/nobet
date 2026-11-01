@@ -46,9 +46,11 @@ class ServerTests(unittest.TestCase):
         local = {"alias": "local", "label": "laptop", "local": True, "ok": True,
                  "count": 0, "hook": False}
         self.scans = []
+        self.scan_args = []
 
-        def scan_fn(hours):
+        def scan_fn(hours, long_thresholds=None):
             self.scans.append([h["alias"] for h in hosts.load()])
+            self.scan_args.append((hours, long_thresholds))
             return [], [local]
 
         self.app = server.App(
@@ -138,10 +140,10 @@ class ServerTests(unittest.TestCase):
 
     def test_app_langParam_setsDefault(self):
         self.assertEqual("en", server.App(
-            scan_fn=lambda h: ([], []), probe_fn=None, remote_install_fn=None,
+            scan_fn=lambda h, long_thresholds=None: ([], []), probe_fn=None, remote_install_fn=None,
             local_install_fn=None, lang="en").lang)
         self.assertIn('<html lang="en"', server.App(
-            scan_fn=lambda h: ([], []), probe_fn=None, remote_install_fn=None,
+            scan_fn=lambda h, long_thresholds=None: ([], []), probe_fn=None, remote_install_fn=None,
             local_install_fn=None, lang="en").page())
 
     def test_api_error_followsLangCookie(self):
@@ -330,13 +332,139 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertEqual([("local", None)], self.installed)
 
+    # ---- ayarlar ----
+    def _settings_file(self):
+        return os.path.join(self.home, "nobet-settings.json")
+
+    def _get(self, path, host=None, cookie=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        headers = {"Host": host or "127.0.0.1:%d" % self.port}
+        if cookie:
+            headers["Cookie"] = cookie
+        conn.request("GET", path, headers=headers)
+        res = conn.getresponse()
+        raw = res.read().decode("utf-8")
+        conn.close()
+        return res.status, raw, res
+
+    def test_getSettingsPage_servesPageInRequestLanguage(self):
+        status, page, res = self._get("/ayarlar")
+        self.assertEqual(200, status)
+        self.assertIn("<title>Ayarlar · Nöbet</title>", page)
+        self.assertIn('content="%s"' % TOKEN, page)
+        self.assertEqual("no-store", res.getheader("Cache-Control"))
+        self.assertEqual("nosniff", res.getheader("X-Content-Type-Options"))
+        self.assertEqual("no-referrer", res.getheader("Referrer-Policy"))
+        _, page, _ = self._get("/ayarlar", cookie="nobet-lang=en")
+        self.assertIn("<title>Settings · Nöbet</title>", page)
+        self.assertIn('<html lang="en"', page)
+
+    def test_getSettingsPage_wrongHost_isForbidden(self):
+        status, raw, _ = self._get("/ayarlar", host="evil.example:%d" % self.port)
+        self.assertEqual(403, status)
+        self.assertNotIn(TOKEN, raw)
+
+    def test_postSettings_withoutToken_isForbidden(self):
+        status, _ = self._request("POST", "/api/settings", {"hours": 24}, token=None)
+        self.assertEqual(403, status)
+        status, _ = self._request("POST", "/api/settings", {"hours": 24}, token="x" * 32)
+        self.assertEqual(403, status)
+        self.assertFalse(os.path.exists(self._settings_file()))
+
+    def test_postSettings_wrongHostOrOrigin_isForbidden(self):
+        status, _ = self._request("POST", "/api/settings", {"hours": 24},
+                                  host="evil.example:%d" % self.port)
+        self.assertEqual(403, status)
+        status, _ = self._request("POST", "/api/settings", {"hours": 24},
+                                  origin="http://evil.example")
+        self.assertEqual(403, status)
+
+    def test_postSettings_notJson_isRejected(self):
+        status, _ = self._request("POST", "/api/settings", b"hours=24",
+                                  content_type="text/plain")
+        self.assertEqual(400, status)
+
+    def test_postSettings_invalid_returns400WithFieldErrorsInRequestLanguage(self):
+        status, body = self._post("/api/settings", {"hours": 0, "auto_sessions": "yok"})
+        self.assertEqual(400, status)
+        self.assertFalse(body["ok"])
+        self.assertEqual("1 ile 168 arasında bir tam sayı gir.", body["errors"]["hours"])
+        self.assertEqual("Geçersiz seçim.", body["errors"]["auto_sessions"])
+        status, body = self._post("/api/settings", {"hours": "x"},
+                                  extra={"Cookie": "nobet-lang=en"})
+        self.assertEqual("Invalid value.", body["errors"]["hours"])
+        self.assertFalse(os.path.exists(self._settings_file()))
+        self.assertEqual(12, self.app.hours)
+
+    def test_postSettings_valid_writesFileUpdatesAppAndRescans(self):
+        before = len(self.scan_args)
+        status, body = self._post("/api/settings", {
+            "hours": 24, "long_shell_min": 10, "long_workflow_min": 60,
+            "auto_sessions": "hidden", "notify_waiting": False})
+        self.assertEqual(200, status)
+        self.assertTrue(body["ok"])
+        self.assertEqual(24, body["settings"]["hours"])
+        with open(self._settings_file(), encoding="utf-8") as fh:
+            data = json.load(fh)
+        self.assertEqual(24, data["hours"])
+        self.assertEqual("hidden", data["auto_sessions"])
+        self.assertFalse(data["notify_waiting"])
+        self.assertEqual(24, self.app.settings["hours"])
+        self.assertEqual(before + 1, len(self.scan_args))  # hemen yeniden tarandi
+        self.assertEqual((24, {"shell": 600, "agent": 600, "workflow": 3600}),
+                         self.scan_args[-1])
+        _, page = self._get_page()
+        self.assertIn("son 24 saat", page)
+
+    def test_postSettings_missingKeysKeepCurrentValues(self):
+        self._post("/api/settings", {"hours": 24, "long_shell_min": 10})
+        status, body = self._post("/api/settings", {"auto_sessions": "main"})
+        self.assertEqual(200, status)
+        self.assertEqual(24, body["settings"]["hours"])
+        self.assertEqual(10, body["settings"]["long_shell_min"])
+        self.assertEqual("main", body["settings"]["auto_sessions"])
+
+    def test_postSettings_unknownKeysIgnored(self):
+        status, body = self._post("/api/settings", {"hours": 24, "yok": 1, "version": 9})
+        self.assertEqual(200, status)
+        with open(self._settings_file(), encoding="utf-8") as fh:
+            data = json.load(fh)
+        self.assertNotIn("yok", data)
+        self.assertEqual(1, data["version"])
+
+    def test_postSettings_writeFails_returns500AndKeepsSettings(self):
+        with mock.patch.object(server.prefs.fsutil, "atomic_write_text",
+                               side_effect=OSError("disk dolu")):
+            status, body = self._post("/api/settings", {"hours": 24})
+        self.assertEqual(500, status)
+        self.assertFalse(body["ok"])
+        self.assertIn("disk dolu", body["error"])
+        self.assertEqual(12, self.app.hours)
+
+    def test_postSettings_lockedKeyIsIgnored(self):
+        self.app.locked["hours"] = 36
+        status, body = self._post("/api/settings", {"hours": 24, "long_shell_min": 15})
+        self.assertEqual(200, status)
+        self.assertEqual(15, body["settings"]["long_shell_min"])
+        self.assertEqual(12, body["settings"]["hours"])  # dosyadaki deger degismedi
+        with open(self._settings_file(), encoding="utf-8") as fh:
+            self.assertEqual(12, json.load(fh)["hours"])
+        self.assertEqual(36, self.app.hours)
+        self.assertEqual(36, self.scan_args[-1][0])
+
+    def test_pageEmbedsNotifyConfigFromSettings(self):
+        self._post("/api/settings", {"notify_permission": False})
+        _, page = self._get_page()
+        self.assertIn('window.NOBET_CONFIG = {"notify": {"permission": false, "waiting": true}}',
+                      page)
+
     def test_unknownRoute_returns404(self):
         status, _ = self._post("/api/yok")
         self.assertEqual(404, status)
 
 
 def bare_app(scan_fn=None):
-    return server.App(scan_fn=scan_fn or (lambda h: ([], [])), probe_fn=None,
+    return server.App(scan_fn=scan_fn or (lambda h, long_thresholds=None: ([], [])), probe_fn=None,
                       remote_install_fn=None, local_install_fn=None, lang="tr")
 
 
@@ -369,11 +497,65 @@ class BindTests(unittest.TestCase):
         self.assertIn("--port", out.getvalue())
 
 
+class AppSettingsTests(unittest.TestCase):
+    def test_scanLoop_usesCurrentHoursAndThresholdsEachRound(self):
+        seen = []
+
+        def scan_fn(hours, long_thresholds=None):
+            seen.append((hours, long_thresholds))
+            return [], []
+
+        app = bare_app(scan_fn)
+        app.refresh()
+        app.settings = dict(app.settings, hours=48, long_shell_min=15)
+        app.refresh()
+        self.assertEqual(12, seen[0][0])
+        self.assertEqual({"shell": 1800, "agent": 1800, "workflow": 7200}, seen[0][1])
+        self.assertEqual(48, seen[1][0])
+        self.assertEqual({"shell": 900, "agent": 900, "workflow": 7200}, seen[1][1])
+
+    def test_hoursArgument_locksHours(self):
+        app = server.App(scan_fn=None, probe_fn=None, remote_install_fn=None,
+                         local_install_fn=None, hours=24, lang="tr",
+                         settings={"hours": 6})
+        self.assertEqual(24, app.hours)
+        self.assertEqual({"hours": 24}, app.locked)
+        self.assertEqual(6, app.settings["hours"])
+
+    def test_noHours_usesSettingsThenDefault(self):
+        app = server.App(scan_fn=None, probe_fn=None, remote_install_fn=None,
+                         local_install_fn=None, lang="tr", settings={"hours": 6})
+        self.assertEqual(6, app.hours)
+        self.assertEqual({}, app.locked)
+        self.assertEqual(12, bare_app().hours)
+
+    def test_invalidInitialSettings_fallBackToDefaults(self):
+        app = server.App(scan_fn=None, probe_fn=None, remote_install_fn=None,
+                         local_install_fn=None, lang="tr",
+                         settings={"hours": 0, "auto_sessions": "yok"})
+        self.assertEqual(server.prefs.DEFAULTS, app.settings)
+
+    def test_settingsPage_showsLockedHoursDisabledWithFlag(self):
+        app = server.App(scan_fn=lambda h, long_thresholds=None: ([], []), probe_fn=None,
+                         remote_install_fn=None, local_install_fn=None, hours=36, lang="tr")
+        page = app.settings_page()
+        self.assertRegex(page, r'<input[^>]*name="hours"[^>]*value="36"[^>]*disabled')
+        self.assertIn("--hours", page)
+
+    def test_serve_hoursFlagLocksAndNoFlagReadsFile(self):
+        with mock.patch.object(server, "default_app", side_effect=RuntimeError("dur")) as made:
+            for hours in (None, 24):
+                with self.assertRaises(RuntimeError):
+                    server.serve(port=0, hours=hours)
+            self.assertIsNone(made.call_args_list[0].args[0])
+            self.assertEqual(24, made.call_args_list[1].args[0])
+
+
 class AppTests(unittest.TestCase):
     def test_loop_refreshesUntilStopped(self):
         calls = []
 
-        def scan_fn(hours):
+        def scan_fn(hours, long_thresholds=None):
             calls.append(hours)
             if len(calls) >= 3:
                 app.stop()
@@ -389,7 +571,7 @@ class AppTests(unittest.TestCase):
     def test_loop_scanError_doesNotKillLoop(self):
         calls = []
 
-        def scan_fn(hours):
+        def scan_fn(hours, long_thresholds=None):
             calls.append(hours)
             if len(calls) == 1:
                 raise RuntimeError("gecici")
@@ -410,14 +592,14 @@ class AppTests(unittest.TestCase):
         row = {"sid": "abc", "short": "abc", "state": "waiting", "idle_seconds": 5,
                "messages": 1, "tokens": 0, "subagents": 0, "workflows": 0,
                "title": "Son tarama", "host": "devbox"}
-        app = bare_app(lambda h: ([row], [{"alias": "local", "ok": True, "local": True}]))
+        app = bare_app(lambda h, long_thresholds=None: ([row], [{"alias": "local", "ok": True, "local": True}]))
         app.refresh()
         self.assertIn("Son tarama", app.page())
         self.assertIsNotNone(app.last_cycle_ms)
 
     def test_get_pageRenderFails_returns500AndServerSurvives(self):
         # Kod incelemesi bulgusu: render hatasi GET'i korumasiz dusuruyordu.
-        app = bare_app(lambda h: ([{"bozuk": True}], []))
+        app = bare_app(lambda h, long_thresholds=None: ([{"bozuk": True}], []))
         app.refresh()
         log, server._log = server._log, lambda message: None
         httpd = server.make_server(app, port=0)

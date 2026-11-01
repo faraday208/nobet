@@ -31,7 +31,7 @@ from . import i18n
 from . import install as installer
 from . import remote
 from . import render as renderer
-from . import scan as scanner
+from . import settings as prefs
 
 DEFAULT_PORT = 8787
 
@@ -78,12 +78,25 @@ class App:
     """Sunucunun durumu ve islemleri. HTTP'den bagimsiz; testte dogrudan kurulur."""
 
     def __init__(self, scan_fn, probe_fn, remote_install_fn, local_install_fn,
-                 hours=scanner.DEFAULT_WINDOW_HOURS, token=None, lang=None):
+                 hours=None, token=None, lang=None, settings=None, locked=None,
+                 settings_path=None):
+        """``settings``: dosyadan okunan ayarlar (verilmezse varsayilanlar).
+
+        ``locked``: komut satiriyla kilitlenen ayarlar (``{"hours": 24}``);
+        dosyadaki degeri ezer ve sayfadan degistirilemez. ``hours`` verilirse
+        ``locked["hours"]`` demektir.
+        """
         self.scan_fn = scan_fn
         self.probe_fn = probe_fn
         self.remote_install_fn = remote_install_fn
         self.local_install_fn = local_install_fn
-        self.hours = hours
+        self.settings = dict(prefs.DEFAULTS)
+        self.settings.update(prefs.validate(settings)[0])
+        self.locked = dict(locked or {})
+        if hours is not None:
+            self.locked["hours"] = hours
+        self.settings_path = settings_path
+        self._settings_lock = threading.Lock()  # es zamanli kaydetmeler sirayla
         self.lang = i18n.normalize(lang) or i18n.detect_default()
         self.token = token or secrets.token_hex(16)
         self.last_cycle_ms = None
@@ -94,11 +107,22 @@ class App:
         self._wake = threading.Event()
         self._stop = threading.Event()
 
+    @property
+    def hours(self):
+        """Gecerli tarama penceresi: komut satiri > dosya > varsayilan."""
+        return prefs.effective(self.settings, self.locked)["hours"]
+
+    def values(self):
+        """Gecerli ayarlar (kilitliler komut satirindaki degerle)."""
+        return prefs.effective(self.settings, self.locked)
+
     # ---- tarama ----
     def refresh(self):
         with self._scan_lock:
             started = time.time()
-            rows, statuses = self.scan_fn(self.hours)
+            current = self.values()  # tur ortasinda kayit olsa da tutarli
+            rows, statuses = self.scan_fn(
+                current["hours"], long_thresholds=prefs.thresholds(current))
             with self._lock:
                 self._rows, self._statuses = rows, statuses
                 self.last_cycle_ms = int((time.time() - started) * 1000)
@@ -135,9 +159,20 @@ class App:
     def page(self, lang=None):
         with self._lock:
             rows, statuses = list(self._rows), list(self._statuses)
-        return renderer.render(rows, window_hours=self.hours, hosts=statuses,
-                               server={"token": self.token},
-                               lang=i18n.normalize(lang) or self.lang)
+        current = self.values()
+        notify = {"permission": current["notify_permission"],
+                  "waiting": current["notify_waiting"]}
+        return renderer.render(rows, window_hours=current["hours"], hosts=statuses,
+                               server={"token": self.token, "notify": notify},
+                               lang=i18n.normalize(lang) or self.lang,
+                               auto_mode=current["auto_sessions"])
+
+    def settings_page(self, lang=None):
+        with self._lock:
+            rows, statuses = list(self._rows), list(self._statuses)
+        return renderer.render_settings(
+            self.values(), dict(self.locked), statuses, {"token": self.token},
+            i18n.normalize(lang) or self.lang, rows=rows)
 
     # ---- islemler: (HTTP durum kodu, govde) dondurur ----
     def ssh_aliases(self):
@@ -173,6 +208,30 @@ class App:
         _log(i18n.text(self.lang, "log_removed", alias=alias))
         self.changed()
         return 200, {"ok": True}
+
+    def api_settings(self, body, lang=None):
+        """Ayarlari dogrulayip kaydeder; kilitli ve bilinmeyen anahtarlar yok sayilir."""
+        lang = lang or self.lang
+        incoming = {k: v for k, v in body.items()
+                    if k in prefs.DEFAULTS and k not in self.locked}
+        with self._settings_lock:
+            candidate = dict(self.settings)
+            candidate.update(incoming)
+            try:
+                saved, errors = prefs.save(candidate, self.settings_path)
+            except OSError as exc:
+                return 500, {"ok": False, "error": str(exc)[:200]}
+            if errors:
+                return 400, {
+                    "ok": False,
+                    "error": i18n.text(lang, "api_invalid_settings"),
+                    "errors": {key: i18n.text(lang, "set_err_" + err["code"],
+                                              min=err.get("min"), max=err.get("max"))
+                               for key, err in errors.items()}}
+            self.settings = saved
+        _log(i18n.text(self.lang, "log_settings"))
+        self.changed()
+        return 200, {"ok": True, "settings": dict(saved)}
 
     def api_install_hook(self, alias, lang=None):
         lang = lang or self.lang
@@ -250,9 +309,10 @@ def make_handler(app):
             if not self._host_ok():
                 return self._fail(403, "api_forbidden")
             path = urllib.parse.urlparse(self.path).path
-            if path == "/":
+            if path in ("/", "/ayarlar"):
                 try:
-                    page = app.page(self._lang())
+                    build = app.page if path == "/" else app.settings_page
+                    page = build(self._lang())
                 except Exception as exc:  # sunucu olmesin; hata gorunur olsun
                     _log(i18n.text(app.lang, "log_page_error", error=exc))
                     return self._json(500, {"ok": False, "error": str(exc)[:200]})
@@ -295,7 +355,9 @@ def make_handler(app):
             parts = [urllib.parse.unquote(p) for p in
                      urllib.parse.urlparse(self.path).path.strip("/").split("/")]
             try:
-                if parts == ["api", "hosts", "test"]:
+                if parts == ["api", "settings"]:
+                    code, payload = app.api_settings(body, lang)
+                elif parts == ["api", "hosts", "test"]:
                     code, payload = app.api_test(body.get("alias"), lang)
                 elif parts == ["api", "hosts"]:
                     code, payload = app.api_add(body.get("alias"), lang)
@@ -318,16 +380,19 @@ def make_handler(app):
     return Handler
 
 
-def default_app(hours=scanner.DEFAULT_WINDOW_HOURS, lang=None):
+def default_app(hours=None, lang=None, settings=None):
+    """``hours``: ``--hours`` ile verildiyse kilitli pencere (``None`` ise ayar)."""
     fleet = remote.Fleet()
-    return App(
+    app = App(
         scan_fn=fleet.scan,
-        probe_fn=lambda alias: remote.probe(alias, hours=hours),
+        probe_fn=lambda alias: remote.probe(alias, hours=app.hours),
         remote_install_fn=remote.install_hook,
         local_install_fn=installer.install,
         hours=hours,
         lang=lang,
+        settings=settings,
     )
+    return app
 
 
 class _Server(http.server.ThreadingHTTPServer):
@@ -342,9 +407,8 @@ def make_server(app, port=DEFAULT_PORT):
     return _Server(("127.0.0.1", port), make_handler(app))
 
 
-def serve(port=DEFAULT_PORT, hours=scanner.DEFAULT_WINDOW_HOURS, open_browser=False,
-          verbose=False, lang=None):
-    app = default_app(hours, lang)
+def serve(port=DEFAULT_PORT, hours=None, open_browser=False, verbose=False, lang=None):
+    app = default_app(hours, lang, prefs.load())
     try:
         httpd = make_server(app, port)
     except OSError as exc:

@@ -131,7 +131,7 @@ def _probe(pkg, args):
 
 def _scan(pkg, args):
     limit = args.get("text_limit", 400)
-    rows = pkg.scan.scan(args["hours"])
+    rows = pkg.scan.scan(args["hours"], long_thresholds=args.get("long"))
     for row in rows:
         row.pop("path", None)
         for key, value in list(row.items()):
@@ -427,11 +427,14 @@ class Fleet:
         hook = bool(state)
         return {"hook": hook, "hook_missing": [] if hook else list(installer.MANAGED_EVENTS)}
 
-    def _scan_local(self, hours):
+    def _scan_local(self, hours, long_thresholds=None):
         label = local_label()
         started = time.time()
         try:
-            rows = self.local_scan(hours)
+            if long_thresholds is None:
+                rows = self.local_scan(hours)
+            else:
+                rows = self.local_scan(hours, long_thresholds=long_thresholds)
         except Exception as exc:  # tarama hatasi panoyu dusurmesin
             return [], {"alias": registry.LOCAL, "label": label, "local": True,
                         "ok": False, "error": "%s: %s" % (type(exc).__name__, exc)}
@@ -442,12 +445,14 @@ class Fleet:
                       "ms": int((time.time() - started) * 1000),
                       **self._local_hook()}
 
-    def _scan_host(self, host, hours):
+    def _scan_host(self, host, hours, long_thresholds=None):
         alias = host["alias"]
         started = time.time()
+        args = {"hours": hours, "text_limit": TEXT_LIMIT}
+        if long_thresholds is not None:
+            args["long"] = long_thresholds
         try:
-            payload = run(alias, host["python"], "scan",
-                          {"hours": hours, "text_limit": TEXT_LIMIT},
+            payload = run(alias, host["python"], "scan", args,
                           timeout=SCAN_TIMEOUT, runner=self.runner)
             raw = payload.get("rows")
             if not isinstance(raw, list):
@@ -481,16 +486,19 @@ class Fleet:
             return status
         return None
 
-    def scan(self, hours=scan.DEFAULT_WINDOW_HOURS, host_list=None):
-        """``(satirlar, makine durumlari)``. Ilk durum her zaman bu makinedir."""
+    def scan(self, hours=scan.DEFAULT_WINDOW_HOURS, host_list=None, long_thresholds=None):
+        """``(satirlar, makine durumlari)``. Ilk durum her zaman bu makinedir.
+
+        ``long_thresholds`` (saniye) yerelde ve uzakta uzun is esigi olur.
+        """
         host_list = registry.load() if host_list is None else host_list
         now = self.clock()
         skipped = {h["alias"]: self._skipped(h["alias"], now) for h in host_list}
         due = [h for h in host_list if not skipped[h["alias"]]]
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=1 + len(due)) as pool:
-            local = pool.submit(self._scan_local, hours)
-            remote = {h["alias"]: pool.submit(self._scan_host, h, hours) for h in due}
+            local = pool.submit(self._scan_local, hours, long_thresholds)
+            remote = {h["alias"]: pool.submit(self._scan_host, h, hours, long_thresholds) for h in due}
             rows, local_status = local.result()
             statuses = [local_status]
             for host in host_list:

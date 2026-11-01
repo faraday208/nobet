@@ -135,6 +135,34 @@ menüsü bir kez açılınca devreye girer.
 kurulu değil / eksik) ve eksikse kurulum komutunu söyler.
 `python -m src uninstall` yalnızca kendi girdilerini kaldırır.
 
+## ⚙️ Ayarlar
+
+Sunucu modunda üst çubuktaki dişli ya da `http://127.0.0.1:8787/ayarlar`. Değişince
+altta Kaydet çubuğu çıkar; kaydedince pano hemen yeni değerlerle taranır.
+Kaydedilmemiş değişiklikle sayfadan çıkarsan tarayıcı uyarır. Dosya ve snapshot
+modunda ayarlar sayfası yoktur.
+
+| Ayar | Varsayılan | Geçerli | Etki |
+|---|---|---|---|
+| Otomatik oturumlar | ayrı bölüm | ayrı bölüm / ana listede / gizli | Agent SDK ve `claude -p` oturumlarının panodaki yeri |
+| Kabuk ve alt ajan | 30 dk | 5–1440 | Bu süreyi aşan arka plan işi "uzun sürüyor" olur |
+| Workflow | 120 dk | 5–1440 | Aynısı, workflow için |
+| Bildirim gönderen durumlar | izin bekliyor + seni bekliyor | ikisi de açık/kapalı | Masaüstü bildirimi hangi durumlarda gelsin (bildirimi açıp kapatan düğme üst çubukta kalır) |
+| Tarama penceresi | 12 saat | 1–168 | Son kaç saatte açılan oturumlar listelensin |
+
+Ayarlar `~/.claude/nobet-settings.json` dosyasında durur ve **makineye özgüdür**:
+başka bir makineye kopyalanmaz, uzak makinelere gitmez (uzağa yalnızca hesaplanan
+eşikler gönderilir). Dosya yoksa, bozuksa ya da bir değer geçersizse o ayar
+varsayılana döner.
+
+Tarama penceresinde öncelik: komut satırındaki `--hours` > ayar dosyası >
+varsayılan. `--hours` verilmişse sayfadaki alan kilitlidir ve nedenini söyler.
+Dosya modu (`python -m src`, `--watch`) da ayar dosyasını her turda okur: tarama
+penceresi, uzun iş eşikleri ve otomatik oturumların yeri aynen uygulanır.
+
+Ayarlar sayfasının altındaki **Makineler** bölümü panodakiyle aynıdır (PC ekle,
+Hook kur, Kaldır); buradaki işlemler Kaydet'e bağlı değildir, hemen uygulanır.
+
 ## 🖧 Uzak makineler
 
 Oturumların bir kısmı başka makinelerde (SSH ile bağlanılan bir geliştirme
@@ -189,7 +217,7 @@ Sunucu senin SSH anahtarlarınla uzak komut tetiklediği için:
 | `python -m src --watch` | 10 saniyede bir yeniden üretir |
 | `python -m src --snapshot` | Yenilenmeyen sürüm — paylaşmak için |
 | `python -m src --out=yol.html` | Çıktı dosyasını değiştirir |
-| `python -m src --hours=24` | Tarama penceresini genişletir (varsayılan 12 saat) |
+| `python -m src --hours=24` | Tarama penceresini genişletir (varsayılan 12 saat). Ayar dosyasındaki değerden önce gelir — bkz. [Ayarlar](#-ayarlar) |
 | `python -m src --lang en` | Pano ve komut çıktılarının dili (`tr` / `en`); `serve` için çerez ve tarayıcı dili yoksa varsayılan |
 | `python -m src serve` | Yerel sunucu: pano + "PC ekle" + masaüstü bildirimi (`--port`, `--open`, `--verbose`) |
 | `python -m src install` | Hook'u `settings.json`'a kurar — bkz. [Hook](#-hook) |
@@ -210,11 +238,14 @@ src/
   fsutil.py     atomik dosya yazımı (settings.json, makine kaydı, uzak hook)
   render.py     durum tablosu -> HTML
   i18n.py       Türkçe / İngilizce metinler, dil seçimi, süre ve sayı biçimi
-  server.py     yerel sunucu: pano + "PC ekle" API'si (yalnızca 127.0.0.1)
+  server.py     yerel sunucu: pano, ayarlar sayfası, "PC ekle" API'si (yalnızca 127.0.0.1)
+  settings.py   kullanıcı ayarları: varsayılanlar, aralıklar, doğrulama, okuma/yazma
   install.py    settings.json hook kurulumu
   cli.py        komut satırı
-  templates/    dashboard.html, row.html, hosts.html, serve.js, nobet-sw.js
-                (bildirim) — CSS'i düzenlemek için Python'a dokunma
+  templates/    dashboard.html, settings.html, row.html, hosts.html, nobet-sw.js
+                (bildirim); style.css iki sayfaya ortak gömülür; betikler:
+                common.js (iki sayfada ortak), board.js (yalnız pano),
+                settings.js (yalnız ayarlar) — CSS'i düzenlemek için Python'a dokunma
 hooks/
   session-log.ps1   hook'un çağırdığı script (Windows)
   session-log.py    taşınabilir eşi (PowerShell'siz makine, uzak kurulum)
@@ -244,7 +275,8 @@ işi sürüyorsa Nöbet bunu "seni bekliyor" saymaz. İzin isteği yine "izin be
 Arka plan işi kabuk ve alt ajan için 30 dakikayı, workflow için 2 saati geçince
 satırda amber "uzun sürüyor" rozeti ve sayfanın üstünde bir not çıkar (not satıra
 bağlanır). Nöbet takılmış işi gerçekten uzun süren işten ayıramaz; bu bir ipucudur.
-Eşikler `src/scan.py` içindeki `LONG_TASK_SECONDS` sabitindedir.
+Eşikler [Ayarlar](#-ayarlar) sayfasından değişir (varsayılanlar `src/scan.py`
+içindeki `LONG_TASK_SECONDS` sabitindedir).
 
 Kapanan oturum listenin en altında ve solgun tonda gösterilir. `SessionEnd`
 en iyi çabadır: terminal penceresi zorla kapatılırsa hook hiç çalışmaz ve o
@@ -258,7 +290,11 @@ güvenlik incelemeleri) etkileşime kapalıdır. Bunlar ana listede, özet sayı
 bekleyenler şeridinde, bildirimlerde ve uzun iş notlarında yer almaz; tablonun
 altındaki kapalı "Otomatik oturumlar" bölümünde durur (dosya ve snapshot modunda
 açık gelir). Makineler tablosunda oturum sayısının yanında `+N otomatik` yazar.
-`entrypoint` alanı yoksa oturum etkileşimli sayılır.
+`entrypoint` alanı yoksa oturum etkileşimli sayılır. Bu davranış
+[Ayarlar](#-ayarlar) sayfasındaki **Otomatik oturumlar** seçimiyle değişir:
+ayrı bölüm (varsayılan), ana listede (senin oturumlarınla birlikte listelenir ve
+sayılır; satırda kaynak etiketi görünür) ya da gizli (hiçbir yerde yok, Makineler
+tablosundaki `+N otomatik` de dahil).
 
 ### Neden `PreToolUse` hook'u yok
 

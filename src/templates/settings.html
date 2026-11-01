@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="{{LANG}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{TITLE_TAG}}</title>
+<link rel="icon" id="favicon" type="image/svg+xml" href="{{FAVICON}}">
+{{HEAD}}
+<style>
+{{STYLE}}
+</style>
+</head>
+<body class="page-settings">
+<header class="topbar">
+  <div class="brand"><a class="brand-link" href="/">{{LOGO}}Nöbet</a></div>
+  <div class="crumb"><a href="/">{{BACK}}</a></div>
+  <div class="topbar-end">{{LANG_SWITCH}}</div>
+</header>
+<main>
+  <h1 class="set-title">{{PAGE_TITLE}}</h1>
+  <form id="settings-form" novalidate>
+    {{SECTIONS}}
+    <div class="set-form-end">
+      <button type="button" class="btn" id="set-defaults">{{BTN_DEFAULTS}}</button>
+    </div>
+  </form>
+  {{MACHINES}}
+</main>
+<p class="sr-only" id="set-live" role="status" aria-live="polite"></p>
+<div class="set-bar" id="set-bar" hidden>
+  <div class="set-bar-in">
+    <p class="set-status" id="set-status" aria-hidden="true"></p>
+    <div class="set-bar-actions">
+      <button type="button" class="btn btn-ghost" id="set-discard">{{BTN_DISCARD}}</button>
+      <button type="button" class="btn btn-primary" id="set-save">{{BTN_SAVE}}</button>
+    </div>
+  </div>
+</div>
+{{DIALOG}}
+{{SCRIPT}}
+</body>
+</html>

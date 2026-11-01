@@ -75,6 +75,90 @@ class CliTests(unittest.TestCase):
         serve.assert_called_once_with(9999, 24, open_browser=True, verbose=False,
                                         lang="tr")
 
+    def test_serve_withoutHoursFlag_passesNone(self):
+        with mock.patch.object(cli.server, "serve", return_value=0) as serve:
+            self._main("serve")
+        self.assertIsNone(serve.call_args.args[1])
+
+    def _save_settings(self, **values):
+        from src import settings
+        saved, errors = settings.save(values)
+        self.assertEqual({}, errors)
+
+    def test_dash_windowPriority_flagBeatsFileBeatsDefault(self):
+        windows = []
+        real = remote.Fleet.scan
+
+        def spy(self_, hours, *args, **kwargs):
+            windows.append(hours)
+            return real(self_, hours, *args, **kwargs)
+
+        with mock.patch.object(remote.Fleet, "scan", spy):
+            self._main("--out=" + self.out)
+            self._save_settings(hours=48)
+            self._main("--out=" + self.out)
+            self._main("--hours=6", "--out=" + self.out)
+        self.assertEqual([12, 48, 6], windows)
+
+    def test_dash_windowFromFile_showsInClock(self):
+        self._save_settings(hours=48)
+        self._main("--lang=en", "--out=" + self.out)
+        with open(self.out, encoding="utf-8") as fh:
+            page = fh.read()
+        self.assertIn("last 48 hours", page)
+
+    def test_dash_fileMode_appliesAutoSessionsMode(self):
+        path = os.path.join(self.home, "projects", "C--Workspace-demo", "otomatik-0000.jsonl")
+        write_jsonl(path, [{"type": "ai-title", "aiTitle": "Gece incelemesi"},
+                           dict(assistant(), entrypoint="sdk-py")])
+        self._main("--out=" + self.out)
+        with open(self.out, encoding="utf-8") as fh:
+            self.assertIn('id="otomatik"', fh.read())
+        self._save_settings(auto_sessions="hidden")
+        self._main("--out=" + self.out)
+        with open(self.out, encoding="utf-8") as fh:
+            page = fh.read()
+        self.assertNotIn('id="otomatik"', page)
+        self.assertNotIn("Gece incelemesi", page)
+        self._save_settings(auto_sessions="main")
+        self._main("--out=" + self.out)
+        with open(self.out, encoding="utf-8") as fh:
+            page = fh.read()
+        self.assertNotIn('id="otomatik"', page)
+        self.assertIn("Gece incelemesi", page)
+
+    def test_dash_passesFileThresholdsToFleet(self):
+        self._save_settings(long_shell_min=10, long_workflow_min=300)
+        seen = []
+
+        def spy(self_, hours, host_list=None, long_thresholds=None):
+            seen.append(long_thresholds)
+            return [], [{"alias": "local", "label": "x", "local": True, "ok": True,
+                         "count": 0, "hook": True}]
+
+        with mock.patch.object(remote.Fleet, "scan", spy):
+            self._main("--out=" + self.out)
+        self.assertEqual([{"shell": 600, "agent": 600, "workflow": 18000}], seen)
+
+    def test_watch_rereadsSettingsEachRound(self):
+        windows = []
+        real = remote.Fleet.scan
+
+        def spy(self_, hours, *args, **kwargs):
+            windows.append(hours)
+            return real(self_, hours, *args, **kwargs)
+
+        def sleeper(_seconds):
+            if len(windows) == 1:
+                self._save_settings(hours=72)
+            else:
+                raise KeyboardInterrupt
+
+        with mock.patch.object(remote.Fleet, "scan", spy), \
+                mock.patch.object(cli.time, "sleep", side_effect=sleeper):
+            self._main("--watch", "--out=" + self.out)
+        self.assertEqual([12, 72], windows)
+
     def test_dash_langEn_writesEnglishBoard(self):
         code, _ = self._main("--lang=en", "--out=" + self.out)
         self.assertEqual(0, code)

@@ -356,12 +356,27 @@ STATE_ORDER = {"permission": 0, "waiting": 1, "running": 2, "restarted": 3,
                "done": 4, "idle": 5, "closed": 6}
 
 
-def _long_tasks(bg, now):
+def clean_thresholds(value):
+    """Uzun is esikleri: bilinen turler ve pozitif tamsayi disindaki her sey varsayilan.
+
+    Uzaktan gelen sozluk da buradan gecer; bozuk girdi taramayi dusurmez.
+    """
+    value = value if isinstance(value, dict) else {}
+    out = {}
+    for kind, default in LONG_TASK_SECONDS.items():
+        given = value.get(kind)
+        ok = type(given) is int and given > 0
+        out[kind] = given if ok else default
+    return out
+
+
+def _long_tasks(bg, now, limits=None):
     """Uzun suren isler -> ``bg_long`` alanlari (en yaslisinin ayrintisiyla)."""
+    limits = limits or LONG_TASK_SECONDS
     long_ones = []
     for task in bg:
         started = task.get("started")
-        limit = LONG_TASK_SECONDS.get(task.get("kind"))
+        limit = limits.get(task.get("kind"))
         if started is None or limit is None:
             continue
         age = int(now - started)
@@ -376,9 +391,14 @@ def _long_tasks(bg, now):
             "bg_long_started": int(oldest["started"])}
 
 
-def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None):
-    """Pencere icindeki tum oturumlari tarar, siralanmis kayit listesi doner."""
+def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None, long_thresholds=None):
+    """Pencere icindeki tum oturumlari tarar, siralanmis kayit listesi doner.
+
+    ``long_thresholds``: ``{"shell", "agent", "workflow"}`` saniye; ``None``
+    ``LONG_TASK_SECONDS`` demektir.
+    """
     now = now or time.time()
+    limits = clean_thresholds(long_thresholds)
     cutoff = now - window_hours * 3600
     events = read_events()
     rows = []
@@ -403,7 +423,7 @@ def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None):
         rec = dict(parsed)
         bg = rec.pop("_bg", [])  # uzaga/render'a gitmez
         if rec["background"] and idle_seconds < BACKGROUND_MAX_SECONDS:
-            rec.update(_long_tasks(bg, now))
+            rec.update(_long_tasks(bg, now, limits))
         else:
             rec.update(_long_tasks([], now))
         rec["tools"] = dict(parsed["tools"].most_common(6))

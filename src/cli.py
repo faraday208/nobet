@@ -27,6 +27,7 @@ from . import remote
 from . import render as renderer
 from . import scan as scanner
 from . import server
+from . import settings
 
 #: Panonun varsayilan yazildigi yer.
 DEFAULT_OUT = os.path.join(scanner.claude_home(), "session-dash.html")
@@ -73,11 +74,18 @@ def argv_lang(argv):
     return None
 
 
-def write_dashboard(out, snapshot=False, hours=scanner.DEFAULT_WINDOW_HOURS,
-                    fleet=None, lang=None):
-    rows, statuses = (fleet or remote.Fleet()).scan(hours)
-    markup = renderer.render(rows, snapshot=snapshot, window_hours=hours,
-                             hosts=statuses, lang=lang or i18n.detect_default())
+def write_dashboard(out, snapshot=False, hours=None, fleet=None, lang=None):
+    """Panoyu dosyaya yazar. Pencere: ``--hours`` (``hours``) > ayar dosyasi > varsayilan.
+
+    Ayarlar her cagrida okunur; ``--watch`` dosyadaki degisikligi sonraki turda alir.
+    """
+    values = settings.effective(settings.load(),
+                                {} if hours is None else {"hours": hours})
+    rows, statuses = (fleet or remote.Fleet()).scan(
+        values["hours"], long_thresholds=settings.thresholds(values))
+    markup = renderer.render(rows, snapshot=snapshot, window_hours=values["hours"],
+                             hosts=statuses, lang=lang or i18n.detect_default(),
+                             auto_mode=values["auto_sessions"])
     directory = os.path.dirname(os.path.abspath(out))
     if directory and not os.path.isdir(directory):
         os.makedirs(directory, exist_ok=True)
@@ -99,8 +107,7 @@ def build_parser(lang=None):
                         choices=["dash", "serve", "install", "uninstall", "status"],
                         help=t("cli_help_command"))
     parser.add_argument("--out", default=DEFAULT_OUT, help=t("cli_help_out"))
-    parser.add_argument("--hours", type=int, default=scanner.DEFAULT_WINDOW_HOURS,
-                        help=t("cli_help_hours"))
+    parser.add_argument("--hours", type=int, default=None, help=t("cli_help_hours"))
     parser.add_argument("--snapshot", action="store_true", help=t("cli_help_snapshot"))
     parser.add_argument("--watch", action="store_true",
                         help=t("cli_help_watch", seconds=WATCH_INTERVAL))

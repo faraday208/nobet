@@ -7,6 +7,14 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 ## [Yayımlanmamış]
 
 ### Eklendi
+- Ayarlar sayfası (`/ayarlar`, sunucu modu; panoda üst çubukta dişli): otomatik
+  oturumların yeri (ayrı bölüm / ana listede / gizli), uzun iş eşikleri (kabuk ve
+  alt ajan, workflow), hangi durumların bildirim göndereceği ve tarama penceresi.
+  Ayarlar `~/.claude/nobet-settings.json` dosyasında durur (makineye özgü);
+  Kaydet çubuğu, Varsayılana dön, kaydedilmemiş değişiklik uyarısı ve sayfanın
+  altında panodaki Makineler bölümü bulunur. Dosya modu da ayarları okur. Tarama
+  penceresinde öncelik `--hours` > ayar dosyası > varsayılan; `--hours` verilince
+  alan kilitli görünür
 - Otomatik oturumlar ayrı gösterilir: `entrypoint` değeri `sdk` ile başlayan
   (Agent SDK, `claude -p`) etkileşime kapalı oturumlar ana listeden, özetten,
   bekleyenler şeridinden, bildirimlerden ve uzun iş notlarından çıktı; tablonun

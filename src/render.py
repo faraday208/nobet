@@ -16,6 +16,7 @@ from urllib.parse import quote
 
 from . import i18n
 from . import install
+from . import settings as prefs
 
 #: Baglam cubuklarini olceklendirmek icin varsayilan context penceresi.
 CONTEXT_WINDOW = 1_000_000
@@ -531,8 +532,11 @@ def render_host(status, server=False, lang="tr", rows=None):
     return "<tr>%s</tr>" % "".join(cells)
 
 
-def render_hosts(statuses, server=False, lang="tr", rows=None):
-    """Makineler bolumu: birden fazla makine, hata ya da sunucu modunda gorunur."""
+def render_hosts(statuses, server=False, lang="tr", rows=None, intro=""):
+    """Makineler bolumu: birden fazla makine, hata ya da sunucu modunda gorunur.
+
+    ``intro`` basligin altina konan hazir HTML (ayarlar sayfasinda aciklama + buton).
+    """
     statuses = statuses or []
     wanted = server or len(statuses) > 1 or any(not s.get("ok") for s in statuses)
     if not wanted:
@@ -549,8 +553,8 @@ def render_hosts(statuses, server=False, lang="tr", rows=None):
     note = ('<p class="host-note" id="host-note" role="status" aria-live="polite"></p>'
             if server else "")
     return ('<section class="machines" id="makineler" aria-labelledby="machines-title">'
-            '<h2 id="machines-title">%s</h2>%s%s</section>'
-            % (_t(lang, "machines_title"), table, note))
+            '<h2 id="machines-title">%s</h2>%s%s%s</section>'
+            % (_t(lang, "machines_title"), intro, table, note))
 
 
 def _lang_switch(lang):
@@ -571,16 +575,98 @@ def _lang_css(lang):
             '  }' % (i18n.text(lang, "h_sessions"), i18n.text(lang, "h_hook")))
 
 
-def _script(lang):
-    """Sunucu betigi; metinler ayni ``<script>`` icinde ``window.NOBET_TEXT``."""
-    data = json.dumps(i18n.js_texts(lang), ensure_ascii=True, sort_keys=True)
-    data = data.replace("</", "<\\/")  # metin icinde </script> sayfayi bozmasin
-    return "<script>\nwindow.NOBET_TEXT = %s;\n%s</script>" % (
-        data, load_template("serve.js"))
+def _js_json(value):
+    """Betige gomulen JSON; ``</script>`` sayfayi bozmasin."""
+    return json.dumps(value, ensure_ascii=True, sort_keys=True).replace("</", "<\\/")
+
+
+def _notify_config(server):
+    """Sunucu modunda hangi durumlar bildirim gonderir (ayarlardan)."""
+    given = (server or {}).get("notify")
+    given = given if isinstance(given, dict) else {}
+    return {"permission": given.get("permission", True) is not False,
+            "waiting": given.get("waiting", True) is not False}
+
+
+def _script(lang, server=None):
+    """Pano betigi; metinler ``window.NOBET_TEXT``, ayarlar ``window.NOBET_CONFIG``."""
+    return "<script>\nwindow.NOBET_TEXT = %s;\nwindow.NOBET_CONFIG = %s;\n%s%s</script>" % (
+        _js_json(i18n.js_texts(lang)),
+        _js_json({"notify": _notify_config(server)}),
+        load_template("common.js"), load_template("board.js"))
+
+
+def _style(lang):
+    """Iki sayfanin ortak stili (``style.css``); sayfaya satir ici gomulur."""
+    css = "\n".join(("  " + line) if line else line
+                    for line in load_template("style.css").rstrip("\n").split("\n"))
+    return fill(css, {"LANG_CSS": _lang_css(lang)})
+
+
+def _dialog(lang):
+    """"PC ekle" diyalogu (pano ve ayarlar sayfasi)."""
+    return fill(load_template("hosts.html"), {
+        "ADD_TITLE": _t(lang, "add_title"), "ADD_ALIAS": _t(lang, "add_alias"),
+        "ADD_HELP": _t(lang, "add_help"), "BTN_CLOSE": _t(lang, "btn_close"),
+        "BTN_TEST": _t(lang, "btn_test"), "BTN_ADD": _t(lang, "btn_add"),
+    })
+
+
+_SETTINGS_ICON = ('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" '
+                  'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
+                  'stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/>'
+                  '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l'
+                  '-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v'
+                  '-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83'
+                  '-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0'
+                  '-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 '
+                  '2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 '
+                  '1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 '
+                  '1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 '
+                  '2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>')
+
+
+def _settings_link(lang):
+    """Panodan ayarlar sayfasina giden ikon butonu (yalnizca sunucu modu)."""
+    label = _t(lang, "set_open")
+    return ('<a class="btn btn-icon" href="/ayarlar" aria-label="%s" title="%s">%s</a>'
+            % (label, label, _SETTINGS_ICON))
+
+
+def _split_by_mode(rows, auto_mode):
+    """``(gorunen_satirlar, otomatik_satirlar)`` — ``auto_mode``'a gore.
+
+    ``section``: otomatikler ayri bolumde; ``main``: kullanici satiri gibi
+    (bolum yok, her yerde sayilir); ``hidden``: hicbir yerde yok.
+    """
+    if auto_mode == "main":
+        return rows, []
+    user, auto = split_rows(rows)
+    return user, (auto if auto_mode != "hidden" else [])
+
+
+def _hosts_without_auto(hosts, all_rows):
+    """``hidden`` modunda makine sayilarindan otomatik oturumlari dusurur."""
+    autos = {}
+    for r in all_rows:
+        if r.get("origin") == "auto":
+            autos[r.get("host")] = autos.get(r.get("host"), 0) + 1
+    out = []
+    for s in hosts or []:
+        n = autos.get(s.get("label")) if s.get("ok") else 0
+        out.append(dict(s, count=max(0, s.get("count", 0) - n)) if n else s)
+    return out
+
+
+def _hosts_for_mode(hosts, all_rows, auto_mode):
+    """Makineler tablosu icin ``(hosts, host_rows)``; pano ve ayarlar ayni yolu izler."""
+    if auto_mode == "hidden":
+        return _hosts_without_auto(hosts, all_rows), None
+    return hosts, (all_rows if auto_mode == "section" else None)
 
 
 def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=None,
-           lang="tr"):
+           lang="tr", auto_mode="section"):
     """Tam panoyu dondurur.
 
     ``snapshot=True`` otomatik yenilemeyi kapatir — Artifact olarak yayinlanan
@@ -589,18 +675,24 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
     ``hosts`` makine durumlaridir (``remote.Fleet.scan``); verilmezse pano
     tek makineli haliyle uretilir. ``server`` yerel sunucu modudur
     (``{"token": ...}``): filtre cubugu, "PC ekle" formu, dil secici ve betigi
-    yalnizca orada. ``lang`` ``"tr"`` ya da ``"en"``; gecersizse ``"tr"``.
+    yalnizca orada; ``server["notify"]`` (``{"permission": bool, "waiting": bool}``)
+    betige ``NOBET_CONFIG`` olarak gider. ``lang`` ``"tr"`` ya da ``"en"``;
+    gecersizse ``"tr"``. ``auto_mode``: otomatik (SDK) oturumlar ``"section"``
+    (ayri bolum), ``"main"`` (ana listede) ya da ``"hidden"`` (gizli).
     """
     lang = i18n.normalize(lang) or i18n.DEFAULT
     stamp = time.localtime(now) if now else time.localtime()
     server = None if snapshot else server
     show_host = bool(hosts) and len(hosts) > 1
+    if auto_mode not in prefs.AUTO_CHOICES:
+        auto_mode = "section"
     all_rows = rows
-    rows, auto_rows = split_rows(all_rows)
+    rows, auto_rows = _split_by_mode(all_rows, auto_mode)
+    hosts, host_rows = _hosts_for_mode(hosts, all_rows, auto_mode)
     attention = _group_counts(rows)["attn"]
 
     if server:
-        right = (_lang_switch(lang) +
+        right = (_settings_link(lang) + _lang_switch(lang) +
                  '<button type="button" class="btn" id="notify-toggle" '
                  'data-action="toggle-notify" hidden>%s<span>%s</span>'
                  '</button>'
@@ -621,7 +713,7 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
 
     return fill(load_template("dashboard.html"), {
         "LANG": lang,
-        "LANG_CSS": _lang_css(lang),
+        "STYLE": _style(lang),
         "TITLE_TAG": "(%d) Nöbet" % attention if attention else "Nöbet",
         "FAVICON": favicon_href(attention),
         "REFRESH": refresh,
@@ -638,12 +730,156 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
         "TOOLBAR": render_toolbar(rows, hosts, bool(server), lang),
         "SESSIONS": render_table(rows, show_host, window_hours, lang),
         "AUTO": render_auto(auto_rows, show_host, lang, open_=not server),
-        "HOSTS": render_hosts(hosts, bool(server), lang, all_rows),
-        "DIALOG": (fill(load_template("hosts.html"), {
-            "ADD_TITLE": _t(lang, "add_title"), "ADD_ALIAS": _t(lang, "add_alias"),
-            "ADD_HELP": _t(lang, "add_help"), "BTN_CLOSE": _t(lang, "btn_close"),
-            "BTN_TEST": _t(lang, "btn_test"), "BTN_ADD": _t(lang, "btn_add"),
-        }) if server else ""),
-        "SCRIPT": _script(lang) if server else "",
+        "HOSTS": render_hosts(hosts, bool(server), lang, host_rows),
+        "DIALOG": _dialog(lang) if server else "",
+        "SCRIPT": _script(lang, server) if server else "",
         "FOOTNOTE": _t(lang, "foot_snapshot" if snapshot else "foot_live"),
+    })
+
+
+#: Komut satirindan verilebilen ayarlar -> bayrak (ayarlar sayfasindaki kilit notu).
+_SETTING_FLAGS = {"hours": "--hours"}
+
+#: Ayarlar sayfasi betiginin ``pano`` metinlerine ek olarak ihtiyac duydugu anahtarlar.
+_SETTINGS_JS_KEYS = (
+    "set_saving", "set_saved", "set_save_failed", "set_unsaved", "set_invalid",
+    "set_notify_unsupported",
+    "set_err_range", "set_err_choice", "set_err_type",
+    "set_auto_section_desc", "set_auto_main_desc", "set_auto_hidden_desc",
+)
+
+
+def _set_row(lang, key, label_key, help_key, control, unit="", note=""):
+    """Tek sayi satiri: ad (ve aciklama) ustte, altinda kontrol + birim; hata ve not en altta."""
+    help_ = ('<p class="set-help" id="help-%s">%s</p>' % (key, _t(lang, help_key))
+             if help_key else "")
+    unit_ = ('<span class="set-unit" id="unit-%s">%s</span>' % (key, _t(lang, unit))
+             if unit else "")
+    return ('<div class="set-row"><div class="set-row-text">'
+            '<label class="set-name" for="%s">%s</label>%s</div>'
+            '<div class="set-row-ctl">%s%s</div>'
+            '<p class="set-err" id="err-%s" aria-live="polite" hidden></p>%s</div>'
+            % (key, _t(lang, label_key), help_, control, unit_, key, note))
+
+
+def _set_number(values, locked, key, has_help=False, has_unit=True):
+    low, high = prefs.RANGES[key]
+    ids = (["help-" + key] if has_help else []) + (["unit-" + key] if has_unit else [])
+    ids.append("err-" + key)
+    return ('<input class="set-num" type="number" inputmode="numeric" id="%s" name="%s" '
+            'min="%d" max="%d" step="1" value="%d" aria-describedby="%s"%s>'
+            % (key, key, low, high, values[key], " ".join(ids),
+               " disabled" if key in locked else ""))
+
+
+def _set_locked_note(lang, locked, key):
+    if key not in locked:
+        return ""
+    flag = _SETTING_FLAGS.get(key, "")
+    return '<p class="set-note">%s</p>' % _t(lang, "set_locked", flag=flag)
+
+
+def _settings_sections(values, locked, lang):
+    """Form bolumleri: Gorunum, Uyarilar, Bildirimler, Tarama."""
+    # ---- Gorunum ----
+    chosen = values["auto_sessions"]
+    if chosen not in prefs.AUTO_CHOICES:
+        chosen = prefs.DEFAULTS["auto_sessions"]
+    options = "".join(
+        '<label><input type="radio" name="auto_sessions" value="%s"%s%s>'
+        '<span>%s</span></label>'
+        % (choice, " checked" if chosen == choice else "",
+           " disabled" if "auto_sessions" in locked else "",
+           _t(lang, "set_auto_" + choice))
+        for choice in prefs.AUTO_CHOICES)
+    view = ('<section class="set-section" aria-labelledby="set-view">'
+            '<h2 id="set-view">%s</h2>'
+            '<fieldset class="set-group"><legend class="set-name">%s</legend>'
+            '<p class="set-help">%s</p><div class="set-seg">%s</div>'
+            '<p class="set-help set-desc" id="auto-desc" aria-live="polite">%s</p>'
+            '<p class="set-err" id="err-auto_sessions" aria-live="polite" hidden></p>'
+            '</fieldset></section>'
+            % (_t(lang, "set_view"), _t(lang, "set_auto_label"), _t(lang, "set_auto_help"),
+               options, _t(lang, "set_auto_%s_desc" % chosen)))
+
+    # ---- Uyarilar ----
+    alerts = ('<section class="set-section" aria-labelledby="set-alerts">'
+              '<h2 id="set-alerts">%s</h2>'
+              '<fieldset class="set-group"><legend class="set-name">%s</legend>'
+              '<p class="set-help">%s</p>%s%s</fieldset></section>'
+              % (_t(lang, "set_alerts"), _t(lang, "set_long_label"), _t(lang, "set_long_help"),
+                 _set_row(lang, "long_shell_min", "set_long_shell", None,
+                          _set_number(values, locked, "long_shell_min"), "set_unit_min"),
+                 _set_row(lang, "long_workflow_min", "set_long_workflow", None,
+                          _set_number(values, locked, "long_workflow_min"), "set_unit_min")))
+
+    # ---- Bildirimler ----
+    boxes = "".join(
+        '<label class="set-check"><input type="checkbox" name="%s"%s%s><span>%s</span></label>'
+        % (key, " checked" if values[key] else "", " disabled" if key in locked else "",
+           _t(lang, state))
+        for key, state in (("notify_permission", "state_permission"),
+                           ("notify_waiting", "state_waiting")))
+    notify = ('<section class="set-section" aria-labelledby="set-notify">'
+              '<h2 id="set-notify">%s</h2>'
+              '<fieldset class="set-group"><legend class="set-name">%s</legend>'
+              '<div class="set-checks">%s</div>'
+              '<p class="set-help set-desc" id="notify-help">%s</p></fieldset></section>'
+              % (_t(lang, "set_notify"), _t(lang, "set_notify_label"), boxes,
+                 _t(lang, "set_notify_help")))
+
+    # ---- Tarama ----
+    scan_row = _set_row(lang, "hours", "set_hours_label", "set_hours_help",
+                        _set_number(values, locked, "hours", has_help=True), "set_unit_hours",
+                        _set_locked_note(lang, locked, "hours"))
+    scanning = ('<section class="set-section" aria-labelledby="set-scan">'
+                '<h2 id="set-scan">%s</h2>%s</section>' % (_t(lang, "set_scan"), scan_row))
+    return view + alerts + notify + scanning
+
+
+def render_settings(values, locked, hosts, server, lang="tr", rows=None):
+    """Ayarlar sayfasi (yalnizca sunucu modu).
+
+    ``values``: gecerli ayarlar (kilitliler komut satiri degeriyle), ``locked``:
+    komut satiriyla verilmis anahtarlar (``{"hours": 24}``), ``hosts``: Makineler
+    bolumu icin makine durumlari, ``server``: ``{"token": ...}``, ``rows``: panodaki
+    oturum satirlari (makine sayilari otomatik oturum moduna gore panoyla ayni olur).
+    """
+    lang = i18n.normalize(lang) or i18n.DEFAULT
+    locked = locked or {}
+    values = dict(prefs.DEFAULTS, **(values or {}))
+    mode = values["auto_sessions"]
+    if mode not in prefs.AUTO_CHOICES:
+        mode = prefs.DEFAULTS["auto_sessions"]
+    hosts, host_rows = _hosts_for_mode(hosts, rows or [], mode)
+
+    intro = ('<div class="machines-intro"><p class="set-help">%s</p>'
+             '<button type="button" class="btn btn-primary" data-action="open-add">%s</button>'
+             '</div>' % (_t(lang, "set_machines_note"), _t(lang, "add_machine")))
+
+    texts = i18n.js_texts(lang)
+    texts.update({k: i18n.text(lang, k) for k in _SETTINGS_JS_KEYS})
+    script = ("<script>\nwindow.NOBET_TEXT = %s;\nwindow.NOBET_DEFAULTS = %s;\n%s%s</script>"
+              % (_js_json(texts), _js_json(prefs.DEFAULTS),
+                 load_template("common.js"), load_template("settings.js")))
+
+    token = (server or {}).get("token", "")
+    title = "%s · Nöbet" % i18n.text(lang, "set_title")
+    return fill(load_template("settings.html"), {
+        "LANG": lang,
+        "TITLE_TAG": html.escape(title),
+        "FAVICON": favicon_href(False),
+        "HEAD": '<meta name="nobet-token" content="%s">' % esc(token),
+        "STYLE": _style(lang),
+        "LOGO": LOGO_SVG,
+        "BACK": _t(lang, "set_back"),
+        "LANG_SWITCH": _lang_switch(lang),
+        "PAGE_TITLE": _t(lang, "set_title"),
+        "SECTIONS": _settings_sections(values, locked, lang),
+        "BTN_DEFAULTS": _t(lang, "set_defaults"),
+        "MACHINES": render_hosts(hosts, True, lang, host_rows, intro),
+        "BTN_DISCARD": _t(lang, "set_discard"),
+        "BTN_SAVE": _t(lang, "set_save"),
+        "DIALOG": _dialog(lang),
+        "SCRIPT": script,
     })

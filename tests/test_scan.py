@@ -340,6 +340,25 @@ class LongTaskTests(unittest.TestCase):
         self.assertEqual("b2", row["bg_long_id"])
         self.assertEqual("eski", row["bg_long_desc"])
 
+    def test_scan_customThresholds_replaceDefaults(self):
+        self._path(self._shell(10))
+        row = scan.scan(now=self.NOW, long_thresholds={"shell": 5 * 60, "agent": 300,
+                                                       "workflow": 7200})[0]
+        self.assertEqual(1, row["bg_long"])
+        self._path(self._shell(40))
+        row = scan.scan(now=self.NOW, long_thresholds={"shell": 3600, "agent": 3600,
+                                                       "workflow": 7200})[0]
+        self.assertEqual(0, row["bg_long"])
+
+    def test_cleanThresholds_badValuesFallBackPerKind(self):
+        default = scan.LONG_TASK_SECONDS
+        self.assertEqual(default, scan.clean_thresholds(None))
+        self.assertEqual(default, scan.clean_thresholds("x"))
+        bad = {"shell": True, "agent": -5, "workflow": "7200", "yok": 1}
+        self.assertEqual(default, scan.clean_thresholds(bad))
+        mixed = scan.clean_thresholds({"shell": 60, "agent": 0, "workflow": 120})
+        self.assertEqual({"shell": 60, "agent": default["agent"], "workflow": 120}, mixed)
+
     def test_scan_internalBgNotInRecord(self):
         self.assertNotIn("_bg", self._row(self._shell(40)))
 

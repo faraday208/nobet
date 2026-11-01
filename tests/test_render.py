@@ -20,6 +20,11 @@ def record(**overrides):
     return base
 
 
+def board_script():
+    """Pano betigi: ortak kod + pano koduna ait kaynak (sayfaya birlikte gomulur)."""
+    return render.load_template("common.js") + render.load_template("board.js")
+
+
 class FormatTests(unittest.TestCase):
     def test_formatAge_underOneMinute_showsSeconds(self):
         self.assertEqual("45 sn", render.format_age(45))
@@ -433,7 +438,7 @@ class HostRenderTests(unittest.TestCase):
         self.assertIn("bu makine", html)
         self.assertIn('<td class="num">14</td>', html)
         self.assertIn("erişilemedi · 45 sn sonra tekrar", html)
-        self.assertIn("hook yok", html)
+        self.assertIn(">yok<", html)
 
     def test_render_downMachine_errorIsEscapedInTitle(self):
         down = dict(DOWN, error='<img src=x onerror="alert(1)">')
@@ -457,7 +462,7 @@ class HostRenderTests(unittest.TestCase):
                              server={"token": "t"})
         self.assertIn(">kurulu<", html)
         self.assertIn(">eksik<", html)
-        self.assertNotIn(">hook yok<", html)
+        self.assertNotIn(">yok<", html)
 
     def test_render_missingHook_isNeutralNotAmber(self):
         html = render.render([], hosts=[LOCAL, REMOTE], server={"token": "t"})
@@ -602,7 +607,7 @@ class HookNoticeTests(unittest.TestCase):
     def test_hostsTable_noneAndPartialCells_sameInBothModes(self):
         for server in (None, self.SERVER):
             html = render.render([], hosts=[LOCAL, self.PARTIAL], server=server)
-            self.assertIn(">hook yok<", html)
+            self.assertIn(">yok<", html)
             self.assertIn(">eksik<", html)
 
     def test_notice_cssHasNoSideStripe(self):
@@ -657,7 +662,7 @@ class NotifyRenderTests(unittest.TestCase):
         self.assertLessEqual(len(value), 120)
 
     def test_serveScript_containsNotificationLogic(self):
-        script = render.load_template("serve.js")
+        script = board_script()
         self.assertIn("showNotification", script)
         self.assertIn("nobet-notified", script)
 
@@ -726,7 +731,7 @@ class AutoSessionTests(unittest.TestCase):
         self.assertIn('<td class="num">17</td>', render.render_hosts(self.HOSTS, True))
 
     def test_serveScript_scopesFilterAndRemembersAuto(self):
-        script = render.load_template("serve.js")
+        script = board_script()
         self.assertIn('querySelectorAll("#sessions tr[data-group]")', script)
         self.assertIn("nobet-auto-open", script)
 
@@ -734,6 +739,340 @@ class AutoSessionTests(unittest.TestCase):
         page = render.render(self.rows(), server={"token": "t"}, lang="en")
         self.assertIn("Automated sessions", page)
         self.assertNotIn("Otomatik oturumlar", page)
+
+
+class AutoModeTests(unittest.TestCase):
+    HOSTS = AutoSessionTests.HOSTS
+
+    def rows(self):
+        return AutoSessionTests.rows(self)
+
+    def test_main_autoRowsBehaveLikeUserRows(self):
+        page = render.render(self.rows(), server={"token": "t"}, auto_mode="main",
+                             hosts=self.HOSTS)
+        self.assertNotIn('id="otomatik"', page)
+        table = page.split('id="sessions"')[1]
+        self.assertIn("auto1", table)
+        self.assertEqual(2, page.count('class="attn-row"'))
+        self.assertIn("<title>(2) Nöbet</title>", page)
+        summary = re.search(r'<p class="summary">.*?</p>', page).group(0)
+        self.assertIn("<b>2</b> seni bekliyor", summary)
+        self.assertIn("<b>8K</b>", summary)
+        self.assertIn('class="long"', page)
+        self.assertRegex(page, r'data-filter="all"[^>]*>Tümü<i>2</i>')
+        self.assertIn('<span class="m-origin">sdk-py</span>', page)
+        self.assertNotRegex(page, r"\+\d+ otomatik")  # Makineler hucresinde "+N" yok
+
+    def test_hidden_autoRowsNowhere(self):
+        page = render.render(self.rows(), server={"token": "t"}, auto_mode="hidden")
+        self.assertNotIn("auto1", page)
+        self.assertNotIn("Otomatik baslik", page)
+        self.assertNotIn('id="otomatik"', page)
+        self.assertEqual(1, page.count('class="attn-row"'))
+        self.assertIn("<title>(1) Nöbet</title>", page)
+        summary = re.search(r'<p class="summary">.*?</p>', page).group(0)
+        self.assertIn("<b>1K</b>", summary)
+        self.assertNotIn('class="long"', page)
+        self.assertRegex(page, r'data-filter="all"[^>]*>Tümü<i>1</i>')
+
+    def test_hidden_hostsCellDropsAutoCountAndPlusN(self):
+        rows = [record(sid="u%d" % i, host="pc1", origin="user") for i in range(7)]
+        rows += [record(sid="a%d" % i, host="pc1", origin="auto") for i in range(10)]
+        hosts = [dict(self.HOSTS[0], count=17), self.HOSTS[1]]
+        page = render.render(rows, server={"token": "t"}, hosts=hosts, auto_mode="hidden")
+        self.assertIn('<td class="num">7</td>', page)
+        self.assertNotRegex(page, r"\+\d+ otomatik")
+        self.assertNotIn('id="otomatik"', page)
+        section = render.render(rows, server={"token": "t"}, hosts=hosts)
+        self.assertIn("7 · +10 otomatik", section)
+
+    def test_section_isTheDefault(self):
+        rows = self.rows()
+        self.assertEqual(render.render(rows), render.render(rows, auto_mode="section"))
+        self.assertEqual(render.render(rows), render.render(rows, auto_mode="yok"))
+
+    def test_modes_applyToFileAndSnapshotToo(self):
+        for kwargs in ({}, {"snapshot": True}):
+            hidden = render.render(self.rows(), auto_mode="hidden", **kwargs)
+            self.assertNotIn("auto1", hidden)
+            main = render.render(self.rows(), auto_mode="main", **kwargs)
+            self.assertNotIn('id="otomatik"', main)
+            self.assertIn("auto1", main)
+
+
+class SettingsLinkAndConfigTests(unittest.TestCase):
+    def test_serverMode_hasGearLinkLeftOfLangSwitch(self):
+        page = render.render([record()], server={"token": "t"})
+        self.assertIn('<a class="btn btn-icon" href="/ayarlar" aria-label="Ayarlar" '
+                      'title="Ayarlar">', page)
+        self.assertLess(page.index('href="/ayarlar"'), page.index('class="lang"'))
+        en = render.render([record()], server={"token": "t"}, lang="en")
+        self.assertIn('aria-label="Settings" title="Settings"', en)
+
+    def test_fileAndSnapshot_haveNoGearLink(self):
+        for kwargs in ({}, {"snapshot": True}, {"snapshot": True, "server": {"token": "t"}}):
+            self.assertNotIn("/ayarlar", render.render([record()], **kwargs))
+
+    def test_nobetConfig_embeddedAfterTextAndOnlyInServerMode(self):
+        for kwargs in ({}, {"snapshot": True}):
+            self.assertNotIn("NOBET_CONFIG", render.render([record()], **kwargs))
+        page = render.render([record()], server={"token": "t"})
+        self.assertIn('window.NOBET_CONFIG = {"notify": {"permission": true, "waiting": true}};',
+                      page)
+        self.assertLess(page.index("window.NOBET_TEXT"), page.index("window.NOBET_CONFIG"))
+        off = render.render([record()], server={
+            "token": "t", "notify": {"permission": False, "waiting": False}})
+        self.assertIn('{"notify": {"permission": false, "waiting": false}}', off)
+        self.assertEqual(1, off.count("<script>"))
+
+    def test_nobetConfig_badValuesDefaultToOn_andNoScriptBreakout(self):
+        page = render.render([record()], server={"token": "t", "notify": "x</script>"})
+        self.assertIn('{"notify": {"permission": true, "waiting": true}}', page)
+        self.assertEqual(1, page.count("</script>"))
+        self.assertEqual(1, render._js_json({"a": "</script>"}).count("<\\/script>"))
+
+    def test_serveScript_filtersNotificationsByConfig(self):
+        script = board_script()
+        self.assertIn("window.NOBET_CONFIG", script)
+        self.assertIn("notifyAllowed", script)
+        body = script.split("function waiting()")[1].split("function notifyOn()")[0]
+        self.assertIn("notifyAllowed(", body)
+
+
+class RenderSettingsTests(unittest.TestCase):
+    VALUES = {"auto_sessions": "main", "long_shell_min": 45, "long_workflow_min": 200,
+              "notify_permission": True, "notify_waiting": False, "hours": 24}
+
+    def page(self, locked=None, lang="tr", values=None, **kwargs):
+        return render.render_settings(values or self.VALUES, locked or {}, [],
+                                      {"token": "tok" * 8}, lang)
+
+    def test_reflectsValues(self):
+        page = self.page()
+        self.assertRegex(page, r'name="auto_sessions" value="main" checked')
+        self.assertNotRegex(page, r'value="section" checked')
+        self.assertRegex(page, r'name="long_shell_min"[^>]*value="45"')
+        self.assertRegex(page, r'name="long_workflow_min"[^>]*value="200"')
+        self.assertRegex(page, r'name="hours"[^>]*value="24"')
+        self.assertRegex(page, r'name="notify_permission" checked')
+        self.assertNotRegex(page, r'name="notify_waiting" checked')
+        self.assertIn("Senin oturumlarınla birlikte listelenir ve sayılır.", page)
+        self.assertIn('min="5" max="1440"', page)
+        self.assertIn('min="1" max="168"', page)
+
+    def test_hasTokenTitleBackLinkAndLangSwitch(self):
+        page = self.page()
+        self.assertIn('<meta name="nobet-token" content="%s">' % ("tok" * 8), page)
+        self.assertIn("<title>Ayarlar · Nöbet</title>", page)
+        self.assertIn('<a href="/">← Pano</a>', page)
+        self.assertIn('data-lang="tr" aria-pressed="true"', page)
+        self.assertNotIn("http-equiv", page)  # ayarlar sayfasi kendini yenilemez
+        self.assertNotIn("setInterval", page)
+
+    def test_english(self):
+        page = self.page(lang="en")
+        self.assertIn("<title>Settings · Nöbet</title>", page)
+        self.assertIn("← Board", page)
+        self.assertIn("Automated sessions", page)
+        self.assertIn("Long-running background task", page)
+        self.assertNotIn("Otomatik", page)
+        self.assertNotIn("Kaydet", page)
+        self.assertEqual([], re.findall(r"\{\{[A-Z_]+\}\}", page))
+
+    def test_lockedField_disabledWithFlagNote(self):
+        page = self.page(locked={"hours": 24})
+        self.assertRegex(page, r'<input[^>]*name="hours"[^>]*disabled')
+        self.assertIn("Komut satırından --hours ile verildi", page)
+        self.assertNotRegex(page, r'<input[^>]*name="long_shell_min"[^>]*disabled')
+        free = self.page()
+        self.assertNotRegex(free, r'<input[^>]*name="hours"[^>]*disabled')
+        self.assertNotIn("--hours", free)
+        en = self.page(locked={"hours": 24}, lang="en")
+        self.assertIn("Set on the command line with --hours", en)
+
+    def test_lockedChoice_disablesRadios(self):
+        page = self.page(locked={"auto_sessions": "hidden"})
+        self.assertEqual(3, len(re.findall(r'name="auto_sessions"[^>]*disabled', page)))
+
+    def test_invalidValueFallsBackAndIsEscaped(self):
+        page = render.render_settings({"auto_sessions": '"><img src=x>'}, {}, [], {"token": 't"x'})
+        self.assertNotIn("<img", page)
+        self.assertNotRegex(page, r'content="t"x"')
+        self.assertRegex(page, r'value="section" checked')
+
+    def test_scriptEmbedsTextsEscaped_andDefaults(self):
+        page = self.page(lang="en")
+        data = page.split("window.NOBET_TEXT = ")[1].split(";\n")[0]
+        self.assertNotIn("</", data)
+        self.assertIn("Saving", data.replace("\\u2026", ""))
+        self.assertIn("window.NOBET_DEFAULTS = ", page)
+        self.assertEqual(1, page.count("<script>"))
+        self.assertEqual(1, page.count("</script>"))
+
+    def test_balancedTags(self):
+        for lang in ("tr", "en"):
+            page = self.page(lang=lang)
+            for tag in ("div", "section", "fieldset", "p", "label", "button", "span"):
+                self.assertEqual(len(re.findall(r"<%s[ >]" % tag, page)),
+                                 len(re.findall(r"</%s>" % tag, page)), lang + tag)
+
+    HOSTS = [{"alias": "local", "label": "pc1", "ok": True, "local": True, "count": 3,
+              "hook": True},
+             {"alias": "devbox", "label": "devbox", "ok": True, "count": 1, "hook": False}]
+
+    def full(self, lang="tr"):
+        return render.render_settings(self.VALUES, {}, self.HOSTS, {"token": "t"}, lang)
+
+    @staticmethod
+    def style_of(page):
+        return page.split("<style>\n")[1].split("</style>")[0]
+
+    def test_style_isSameSourceOnBothPages(self):
+        board = render.render([record()], server={"token": "t"})
+        self.assertEqual(self.style_of(board), self.style_of(self.full()))
+        self.assertIn(".set-seg", self.style_of(board))
+        self.assertNotIn("<link rel=\"stylesheet\"", self.full())
+
+    def test_machinesCount_followsAutoSessionMode(self):
+        rows = [record(), dict(record(), origin="auto")]
+        hosts = [{"alias": "local", "label": "pc1", "ok": True, "local": True,
+                  "count": 2, "hook": True}]
+        for rec in rows:
+            rec["host"] = "pc1"
+        hidden = render.render_settings(dict(self.VALUES, auto_sessions="hidden"), {},
+                                        hosts, {"token": "t"}, "en", rows=rows)
+        self.assertIn('<td class="num">1</td>', hidden)
+        section = render.render_settings(dict(self.VALUES, auto_sessions="section"), {},
+                                         hosts, {"token": "t"}, "en", rows=rows)
+        self.assertIn("1 · +1 automated", section)
+
+    def test_machinesSection_hasTableButtonAndDialog(self):
+        page = self.full()
+        self.assertIn('id="makineler"', page)
+        self.assertIn("Bu bölümdeki işlemler hemen uygulanır; Kaydet&#x27;e bağlı değildir.", page)
+        self.assertIn('data-action="open-add">+ PC ekle</button>', page)
+        self.assertIn('data-action="install-hook" data-alias="devbox"', page)
+        self.assertIn('id="add-host"', page)
+        # Makineler formun disinda: Kaydet'e bagli degil.
+        form = page.split('id="settings-form"')[1].split("</form>")[0]
+        self.assertNotIn("makineler", form)
+        self.assertLess(page.index("</form>"), page.index('id="makineler"'))
+
+    def test_saveBar_isHiddenUntilEdited_andOutsideForm(self):
+        page = self.full()
+        self.assertRegex(page, r'<div class="set-bar" id="set-bar" hidden>')
+        self.assertIn('id="set-status" aria-hidden="true"', page)
+        self.assertIn(">Vazgeç</button>", page)
+        self.assertIn(">Kaydet</button>", page)
+        self.assertIn(">Varsayılana dön</button>", page)
+        self.assertNotIn("set-bar", page.split('id="settings-form"')[1].split("</form>")[0])
+
+    def test_a11y_liveRegion_outsideHiddenBar_andNoRoleAlert(self):
+        page = self.full()
+        self.assertIn('class="sr-only" id="set-live" role="status" aria-live="polite"', page)
+        self.assertLess(page.index('id="set-live"'), page.index('id="set-bar"'))
+        self.assertNotIn("role=\"alert\"", page.split('id="settings-form"')[1].split("</form>")[0])
+        self.assertIn('id="err-hours" aria-live="polite"', page)
+        self.assertRegex(self.style_of(page), r"\.sr-only \{[^}]*clip: rect\(0 0 0 0\)")
+
+    def test_a11y_describedby_listsExistingIds(self):
+        page = self.full()
+        self.assertRegex(page, r'id="hours"[^>]*aria-describedby="help-hours unit-hours err-hours"')
+        self.assertIn('id="help-hours"', page)
+        self.assertIn('id="unit-hours"', page)
+        self.assertRegex(page, r'id="long_shell_min"[^>]*aria-describedby="unit-long_shell_min err-long_shell_min"')
+        self.assertNotIn("help-long_shell_min", page)
+
+    def test_style_headingAndInputRules(self):
+        css = self.style_of(self.full())
+        self.assertRegex(css, r"\.set-section h2 \{[^}]*font-size: 16px; line-height: 24px; font-weight: 600")
+        self.assertRegex(css, r"\.page-settings \.machines h2 \{[^}]*font-size: 16px; line-height: 24px; font-weight: 600")
+        self.assertRegex(css, r"\.set-num \{[^}]*border: 1px solid var\(--mute\)")
+        self.assertRegex(css, r"\.add-input \{[^}]*border: 1px solid var\(--mute\)")
+        self.assertRegex(css, r"\.set-form-end \{[^}]*\}")
+        self.assertNotRegex(css, r"\.set-form-end \{[^}]*border-top")
+        self.assertIn("outline-offset: 2px", css.split(".set-num:focus-visible")[1].split("}")[0])
+        self.assertNotIn("grid-template-columns: minmax(0, 1fr) auto", css)
+
+    def test_i18n_invalidAndUnsupportedKeys_inJsDictionary(self):
+        for lang in ("tr", "en"):
+            page = self.full(lang)
+            self.assertIn('"set_invalid"', page)
+            self.assertIn('"set_notify_unsupported"', page)
+        self.assertIn(r"Hatal\u0131 alan\u0131 d\u00fczelt", self.full("tr"))
+        self.assertIn("Fix the invalid field", self.full("en"))
+        self.assertIn('id="notify-help"', self.full())
+
+    def test_hookNone_noDuplicateWithMobilePrefix(self):
+        for lang in ("tr", "en"):
+            page = self.full(lang)
+            self.assertNotIn("Hook hook", page)
+            self.assertNotIn("Hook no hook", page)
+
+    def test_controls_areNativeElements(self):
+        page = self.full()
+        self.assertEqual(3, len(re.findall(r'<input type="radio" name="auto_sessions"', page)))
+        self.assertEqual(2, len(re.findall(r'<input type="checkbox"', page)))
+        self.assertEqual(3, len(re.findall(r'<input class="set-num" type="number" '
+                                           r'inputmode="numeric"', page)))
+        self.assertNotIn('role="radiogroup"', page)
+        self.assertNotIn("amber", self.page_without_style(page))
+
+    @staticmethod
+    def page_without_style(page):
+        return re.sub(r"<style>.*?</style>", "", page, flags=re.S)
+
+    def test_script_hasCommonAndSettingsOnly(self):
+        page = self.full()
+        self.assertEqual(1, page.count("window.NobetCommon = "))
+        self.assertIn("beforeunload", page)
+        self.assertNotIn("NOBET_CONFIG", page)
+        for board_only in ("nobet-filter", "showNotification", "nobet-auto-open"):
+            self.assertNotIn(board_only, page)
+        data = page.split("window.NOBET_TEXT = ")[1].split(";\n")[0]
+        import json
+        table = json.loads(data)
+        for key in ("set_err_range", "set_auto_hidden_desc", "set_unsaved", "js_unreachable",
+                    "confirm_remove", "js_hook_done"):
+            self.assertIn(key, table)
+        self.assertNotIn("set_long_help", table)
+
+    def test_english_settingsPage_hasNoTurkishText(self):
+        page = self.page_without_style(self.full("en"))
+        page = re.sub(r"<script>.*?</script>", "", page, flags=re.S)
+        for word in ("Ayarlar", "Kaydet", "Vazgeç", "Varsayılana", "Makineler", "Gizli",
+                     "oturum", "Bağlantı", "Hook kur"):
+            self.assertNotIn(word, page)
+        self.assertIn("+ Add machine", page)
+
+
+class SharedScriptTests(unittest.TestCase):
+    def test_commonCode_livesOnlyInCommonJs(self):
+        common = render.load_template("common.js")
+        board = render.load_template("board.js")
+        settings = render.load_template("settings.js")
+        for name in ("function armed(", "function hostAction(", "function post(",
+                     "function T(", "X-Nobet-Token"):
+            self.assertIn(name, common)
+            self.assertNotIn(name, board)
+            self.assertNotIn(name, settings)
+
+    def test_settingsScript_doesNotRefresh(self):
+        for name in ("common.js", "settings.js"):
+            self.assertNotIn("setInterval", render.load_template(name))
+        self.assertNotIn("location.reload", render.load_template("settings.js"))
+        self.assertIn("beforeunload", render.load_template("settings.js"))
+
+    def test_boardScript_refreshesOnlyWhenSettled(self):
+        board = render.load_template("board.js")
+        self.assertIn("C.settled()", board)
+        self.assertIn("setInterval", board)
+        self.assertIn("function settled()", render.load_template("common.js"))
+
+    def test_boardPage_carriesCommonBeforeBoard(self):
+        page = render.render([record()], server={"token": "t"})
+        self.assertEqual(1, page.count("window.NobetCommon = "))
+        self.assertLess(page.index("window.NobetCommon = "), page.index("nobet-filter"))
 
 
 TURKISH_ONLY = ("bekliyor", "Çalışıyor", "Makineler", "oturum", "Bildirim",
@@ -917,7 +1256,7 @@ class EnglishRenderTests(unittest.TestCase):
                                  len(re.findall(r"</%s>" % tag, html)), name + tag)
 
     def test_serveScript_readsTextsThroughT(self):
-        script = render.load_template("serve.js")
+        script = board_script()
         self.assertIn("window.NOBET_TEXT", script)
         self.assertIn('"set-lang"', script)
         self.assertIn("nobet-lang=", script)

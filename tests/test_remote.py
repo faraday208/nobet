@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from src import install, remote, render
@@ -76,6 +77,29 @@ class BundleTests(unittest.TestCase):
         self.assertEqual("Uzak çalışma", row["title"])
         self.assertNotIn("path", row)
         self.assertEqual(400, len(row["last_prompt"]))  # uzakta kirpildi
+
+    def test_scanAction_appliesLongThresholds(self):
+        path = os.path.join(self.home, "projects", "C--Workspace-demo", "uzun-0000.jsonl")
+        write_jsonl(path, [assistant(), {
+            "type": "user", "timestamp": time.strftime(
+                "%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 10 * 60)),
+            "message": {"content": [{
+                "type": "tool_result", "tool_use_id": "u1",
+                "content": "Command running in background with ID: b1. Output is being "
+                           "written to: /tmp/b1.output"}]}}])
+        _, relaxed = self._execute("scan", {"hours": 12, "long": {
+            "shell": 3600, "agent": 3600, "workflow": 7200}})
+        _, tight = self._execute("scan", {"hours": 12, "long": {
+            "shell": 300, "agent": 300, "workflow": 300}})
+        row = lambda payload: [r for r in payload["rows"] if r["sid"] == "uzun-0000"][0]
+        self.assertEqual(0, row(relaxed)["bg_long"])
+        self.assertEqual(1, row(tight)["bg_long"])
+
+    def test_scanAction_brokenLongDict_fallsBackToDefaults(self):
+        for bad in ("x", {"shell": "5", "agent": True, "workflow": -1}, [1], 7):
+            _, payload = self._execute("scan", {"hours": 12, "long": bad})
+            self.assertEqual(1, len([r for r in payload["rows"]
+                                     if r["sid"] == "abcdef12-0000"]), bad)
 
     def test_probeAction_reportsPythonAndSessions(self):
         _, payload = self._execute("probe", {"hours": 12})
@@ -521,6 +545,55 @@ class LocalLabelTests(unittest.TestCase):
         label = remote.local_label()
         self.assertEqual(label, label.lower())
         self.assertNotIn("_", label)
+
+
+class FleetThresholdTests(unittest.TestCase):
+    LONG = {"shell": 600, "agent": 600, "workflow": 7200}
+
+    def test_scan_passesThresholdsToLocalAndRemote(self):
+        seen = []
+
+        def local_scan(hours, long_thresholds=None):
+            seen.append(("local", hours, long_thresholds))
+            return []
+
+        payload = {"ok": True, "rows": [], "hook": True, "hostname": "h"}
+        runner = FakeRunner(completed(payload=payload))
+        fleet = remote.Fleet(runner=runner, clock=Clock(), local_scan=local_scan,
+                             local_hook=lambda: True)
+        fleet.scan(6, host_list=[{"alias": "devbox", "python": "python3"}],
+                   long_thresholds=self.LONG)
+        self.assertEqual([("local", 6, self.LONG)], seen)
+        self.assertEqual(1, len(runner.calls))
+
+    def test_scan_remoteArgsCarryLongDict(self):
+        captured = {}
+
+        def runner(command, **kwargs):
+            captured["script"] = kwargs["input"].decode("ascii")
+            return completed(payload={"ok": True, "rows": [], "hook": True})
+
+        fleet = remote.Fleet(runner=runner, clock=Clock(), local_scan=lambda h: [],
+                             local_hook=lambda: True)
+        fleet.scan(6, host_list=[{"alias": "devbox", "python": "python3"}],
+                   long_thresholds=self.LONG)
+        self.assertIn("'long': {", captured["script"])
+        self.assertIn("'shell': 600", captured["script"])
+
+    def test_scan_withoutThresholds_keepsOldCallShape(self):
+        captured = {}
+
+        def runner(command, **kwargs):
+            captured["script"] = kwargs["input"].decode("ascii")
+            return completed(payload={"ok": True, "rows": [], "hook": True})
+
+        calls = []
+        fleet = remote.Fleet(runner=runner, clock=Clock(),
+                             local_scan=lambda hours: calls.append(hours) or [],
+                             local_hook=lambda: True)
+        fleet.scan(6, host_list=[{"alias": "devbox", "python": "python3"}])
+        self.assertEqual([6], calls)
+        self.assertNotIn("'long'", captured["script"])
 
 
 if __name__ == "__main__":
