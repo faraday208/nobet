@@ -13,7 +13,7 @@ import sys
 import tempfile
 import unittest
 
-from src import install, remote
+from src import install, remote, render
 from tests.test_scan import assistant, write_jsonl
 
 
@@ -298,6 +298,15 @@ class SanitizeTests(unittest.TestCase):
                                      row["bg_long_started"]))
         self.assertEqual(remote.TEXT_LIMIT, len(row["bg_long_desc"]))
         self.assertIsNone(row["bg_long_id"])
+
+    def test_sanitize_hugeIntegers_areCapped(self):
+        # Bozuk/kotu niyetli makine dev bir epoch yollarsa localtime sayfayi dusurmesin.
+        row = remote.sanitize({"sid": "a", "bg_long_started": 10 ** 30,
+                               "tokens": "9" * 40}, "h")
+        self.assertEqual(remote.INT_MAX, row["bg_long_started"])
+        self.assertEqual(remote.INT_MAX, row["tokens"])
+        render.render([row], hosts=[{"alias": "local", "ok": True, "local": True,
+                                     "hook": True}])  # hata atmamali
 
     def test_sanitize_unknownState_fallsBackToIdle(self):
         self.assertEqual("idle", remote.sanitize({"sid": "a", "state": "x"}, "h")["state"])

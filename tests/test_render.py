@@ -118,6 +118,11 @@ class RenderRowTests(unittest.TestCase):
         rec = record(bg_long=1, bg_long_age=2000, bg_long_id="x1", bg_long_started=0)
         self.assertIn('title="x1 · başlangıç ', render.render_row(rec))
 
+    def test_renderRow_longTaskUnrepresentableStart_fallsBack(self):
+        # localtime bu degerde OverflowError/OSError atar; satir yine cizilmeli.
+        rec = record(bg_long=1, bg_long_age=2000, bg_long_id="x1", bg_long_started=10 ** 30)
+        self.assertIn("başlangıç ?", render.render_row(rec))
+
     def test_renderRow_noLongTask_noSpan(self):
         self.assertNotIn("m-long", render.render_row(record(bg_long=0)))
         self.assertNotIn("m-long", render.render_row(record()))

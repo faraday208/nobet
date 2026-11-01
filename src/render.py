@@ -155,7 +155,10 @@ def _badge(rec, lang="tr"):
 
 def _long_title(rec, lang):
     """Uzun is rozetinin ``title`` metni (kacilmis): aciklama, kimlik, yerel saat."""
-    stamp = time.strftime("%H:%M", time.localtime(rec.get("bg_long_started") or 0))
+    try:
+        stamp = time.strftime("%H:%M", time.localtime(rec.get("bg_long_started") or 0))
+    except (OverflowError, OSError, ValueError, TypeError):
+        stamp = "?"  # bozuk zaman damgasi tum sayfayi dusurmesin
     desc = " ".join(str(rec.get("bg_long_desc") or "").split())
     text = i18n.text(lang, "bg_long_title", desc=desc,
                      id=rec.get("bg_long_id") or "", time=stamp)

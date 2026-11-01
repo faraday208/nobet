@@ -327,9 +327,14 @@ _TEXT_FIELDS = ("sid", "short", "project", "cwd", "title", "last_prompt",
                 "bg_long_id")
 
 
+#: Uzaktan gelen tamsayilarin ust siniri. Epoch olarak 2286 yili; Windows'ta
+#: ``time.localtime`` 3000 yilindan sonrasinda OSError atar, sayfa cizilemez.
+INT_MAX = 10 ** 10
+
+
 def _to_int(value):
     try:
-        return max(0, int(value or 0))
+        return min(INT_MAX, max(0, int(value or 0)))
     except (TypeError, ValueError, OverflowError):  # OverflowError: Infinity
         return 0
 
