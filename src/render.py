@@ -612,25 +612,14 @@ def _dialog(lang):
     })
 
 
-_SETTINGS_ICON = ('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" '
-                  'stroke="currentColor" stroke-width="2" stroke-linecap="round" '
-                  'stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/>'
-                  '<path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l'
-                  '-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v'
-                  '-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83'
-                  '-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0'
-                  '-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 '
-                  '2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 '
-                  '1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 '
-                  '1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 '
-                  '2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>')
-
-
-def _settings_link(lang):
-    """Panodan ayarlar sayfasina giden ikon butonu (yalnizca sunucu modu)."""
-    label = _t(lang, "set_open")
-    return ('<a class="btn btn-icon" href="/ayarlar" aria-label="%s" title="%s">%s</a>'
-            % (label, label, _SETTINGS_ICON))
+def _main_nav(lang, current):
+    """Pano | Ayarlar ust menusu (yalnizca sunucu modu); ``current``: "board" ya da "settings"."""
+    def link(key, href, label_key):
+        mark = ' aria-current="page"' if key == current else ""
+        return '<a href="%s"%s>%s</a>' % (href, mark, _t(lang, label_key))
+    return ('<nav class="mainnav" aria-label="%s">%s%s</nav>'
+            % (_t(lang, "nav_label"), link("board", "/", "nav_board"),
+               link("settings", "/ayarlar", "nav_settings")))
 
 
 def _split_by_mode(rows, auto_mode):
@@ -691,14 +680,20 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
     hosts, host_rows = _hosts_for_mode(hosts, all_rows, auto_mode)
     attention = _group_counts(rows)["attn"]
 
+    clock = _t(lang, "clock_one" if window_hours == 1 else "clock",
+               time=time.strftime("%H:%M", stamp), hours=window_hours)
+    nav = ""
+    clock_left = '<span class="clock">%s</span>' % clock
     if server:
-        right = (_settings_link(lang) + _lang_switch(lang) +
+        right = ('<span class="clock">%s</span>' % clock +
                  '<button type="button" class="btn" id="notify-toggle" '
                  'data-action="toggle-notify" hidden>%s<span>%s</span>'
                  '</button>'
                  '<button type="button" class="btn btn-primary" data-action="open-add">'
                  '%s</button>' % (_BELL_ICON, _t(lang, "notify_enable"),
                                   _t(lang, "add_machine")))
+        nav = _main_nav(lang, "board")
+        clock_left = ""
     elif snapshot:
         right = '<span class="top-note">%s</span>' % _t(
             lang, "snapshot_note",
@@ -720,9 +715,11 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
         "HEAD": ('<meta name="nobet-token" content="%s">' % esc(server["token"])
                  if server else ""),
         "LOGO": LOGO_SVG,
-        "CLOCK": _t(lang, "clock_one" if window_hours == 1 else "clock",
-                    time=time.strftime("%H:%M", stamp), hours=window_hours),
+        "NAV": nav,
+        "CLOCK": clock_left,
         "TOPBAR_RIGHT": right,
+        # Dil secici eylem kumesinin disinda: telefonda marka satirinda kalabilsin.
+        "LANG_SWITCH": _lang_switch(lang) if server else "",
         "SUMMARY": render_summary(rows, lang, bool(_hook_gap(hosts))) if rows else "",
         "NOTICE": render_hook_notice(
             hosts, "snapshot" if snapshot else "server" if server else "file", lang),
@@ -872,7 +869,7 @@ def render_settings(values, locked, hosts, server, lang="tr", rows=None):
         "HEAD": '<meta name="nobet-token" content="%s">' % esc(token),
         "STYLE": _style(lang),
         "LOGO": LOGO_SVG,
-        "BACK": _t(lang, "set_back"),
+        "NAV": _main_nav(lang, "settings"),
         "LANG_SWITCH": _lang_switch(lang),
         "PAGE_TITLE": _t(lang, "set_title"),
         "SECTIONS": _settings_sections(values, locked, lang),

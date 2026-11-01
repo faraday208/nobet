@@ -801,17 +801,50 @@ class AutoModeTests(unittest.TestCase):
 
 
 class SettingsLinkAndConfigTests(unittest.TestCase):
-    def test_serverMode_hasGearLinkLeftOfLangSwitch(self):
+    def test_serverMode_hasMainNavWithBoardCurrent(self):
         page = render.render([record()], server={"token": "t"})
-        self.assertIn('<a class="btn btn-icon" href="/ayarlar" aria-label="Ayarlar" '
-                      'title="Ayarlar">', page)
-        self.assertLess(page.index('href="/ayarlar"'), page.index('class="lang"'))
+        self.assertIn('<nav class="mainnav" aria-label="Ana menü">'
+                      '<a href="/" aria-current="page">Pano</a>'
+                      '<a href="/ayarlar">Ayarlar</a></nav>', page)
+        self.assertNotIn("btn-icon", page)
         en = render.render([record()], server={"token": "t"}, lang="en")
-        self.assertIn('aria-label="Settings" title="Settings"', en)
+        self.assertIn('aria-label="Main menu"><a href="/" aria-current="page">Board</a>'
+                      '<a href="/ayarlar">Settings</a>', en)
 
-    def test_fileAndSnapshot_haveNoGearLink(self):
+    def test_serverMode_clockAndLangSwitchInRightCluster(self):
+        page = render.render([record()], server={"token": "t"})
+        end = page[page.index('<div class="topbar-end">'):page.index("</header>")]
+        self.assertIn('class="clock"', end)
+        self.assertLess(end.index('class="clock"'), end.index("notify-toggle"))
+        self.assertLess(end.index("data-action=\"open-add\""), end.index('class="lang"'))
+        # Dil secici eylem kumesinin disinda, ust cubugun son ogesi.
+        actions = end[:end.index('class="lang"')]
+        self.assertTrue(actions.rstrip().endswith("</button></div>\n  <div"))
+        self.assertTrue(end.rstrip().endswith("EN</button></div>"))
+        head = page[page.index("<header"):page.index('<div class="topbar-end">')]
+        self.assertNotIn('class="clock"', head)
+
+    def test_fileAndSnapshot_haveNoNavAndKeepClockLeft(self):
         for kwargs in ({}, {"snapshot": True}, {"snapshot": True, "server": {"token": "t"}}):
-            self.assertNotIn("/ayarlar", render.render([record()], **kwargs))
+            page = render.render([record()], **kwargs)
+            self.assertNotIn("/ayarlar", page)
+            self.assertNotIn("mainnav", page.split("</style>")[1])
+            head = page[page.index("<header"):page.index('<div class="topbar-end">')]
+            self.assertIn('class="clock"', head)
+
+    def test_css_navAndSectionHeadings(self):
+        css = render.load_template("style.css")
+        self.assertIn(".mainnav", css)
+        self.assertRegex(css, r"@media \(max-width: 719px\) \{[^@]*?\.mainnav \{ order: 3; flex-basis: 100%")
+        self.assertRegex(css, r"\.machines h2 \{[^}]*font-size: 16px; line-height: 24px")
+        self.assertRegex(css, r"\.auto summary \{[^}]*font-size: 16px; line-height: 24px")
+        self.assertNotIn(".btn-icon", css)
+        # 720-899px: menuyle ust cubuk tasmasin diye sunucu saati gizlenir.
+        self.assertRegex(css, r"@media \(max-width: 899px\) \{[^@]*?\.topbar-end \.clock \{ display: none; \}")
+        # Telefon: dil marka satirinda, panoda eylemler kendi satirinda.
+        self.assertRegex(css, r"@media \(max-width: 719px\) \{[^@]*?\.topbar > \.lang \{ margin-left: auto; \}")
+        self.assertRegex(css, r"@media \(max-width: 719px\) \{[^@]*?"
+                              r"\.topbar-end:not\(:last-child\) \{ order: 1; flex-basis: 100%; \}")
 
     def test_nobetConfig_embeddedAfterTextAndOnlyInServerMode(self):
         for kwargs in ({}, {"snapshot": True}):
@@ -864,7 +897,12 @@ class RenderSettingsTests(unittest.TestCase):
         page = self.page()
         self.assertIn('<meta name="nobet-token" content="%s">' % ("tok" * 8), page)
         self.assertIn("<title>Ayarlar · Nöbet</title>", page)
-        self.assertIn('<a href="/">← Pano</a>', page)
+        self.assertIn('<a href="/ayarlar" aria-current="page">Ayarlar</a>', page)
+        self.assertIn('<a href="/">Pano</a>', page)
+        self.assertNotIn("← Pano", page)
+        header = page[page.index("<header"):page.index("</header>")]
+        self.assertNotIn("topbar-end", header)  # tek sag oge dil secici
+        self.assertTrue(header.rstrip().endswith("EN</button></div>"))
         self.assertIn('data-lang="tr" aria-pressed="true"', page)
         self.assertNotIn("http-equiv", page)  # ayarlar sayfasi kendini yenilemez
         self.assertNotIn("setInterval", page)
@@ -872,7 +910,8 @@ class RenderSettingsTests(unittest.TestCase):
     def test_english(self):
         page = self.page(lang="en")
         self.assertIn("<title>Settings · Nöbet</title>", page)
-        self.assertIn("← Board", page)
+        self.assertIn('<a href="/">Board</a>', page)
+        self.assertNotIn("← Board", page)
         self.assertIn("Automated sessions", page)
         self.assertIn("Long-running background task", page)
         self.assertNotIn("Otomatik", page)
@@ -1190,7 +1229,7 @@ class EnglishRenderTests(unittest.TestCase):
         self.assertIn('data-action="set-lang" data-lang="en" aria-pressed="true" '
                       'aria-label="English">EN</button>', server)
         self.assertIn('data-lang="tr" aria-pressed="false" aria-label="Türkçe">TR', server)
-        self.assertLess(server.index('class="lang"'), server.index('id="notify-toggle"'))
+        self.assertGreater(server.index('class="lang"'), server.index('id="notify-toggle"'))
         for kwargs in ({}, {"snapshot": True}, {"snapshot": True, "server": {"token": "t"}}):
             self.assertNotIn("set-lang", render.render([record()], **kwargs))
 

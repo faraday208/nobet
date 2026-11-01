@@ -137,7 +137,7 @@ kurulu değil / eksik) ve eksikse kurulum komutunu söyler.
 
 ## ⚙️ Ayarlar
 
-Sunucu modunda üst çubuktaki dişli ya da `http://127.0.0.1:8787/ayarlar`. Değişince
+Sunucu modunda üst menüdeki **Ayarlar** bağlantısı ya da `http://127.0.0.1:8787/ayarlar`. Değişince
 altta Kaydet çubuğu çıkar; kaydedince pano hemen yeni değerlerle taranır.
 Kaydedilmemiş değişiklikle sayfadan çıkarsan tarayıcı uyarır. Dosya ve snapshot
 modunda ayarlar sayfası yoktur.

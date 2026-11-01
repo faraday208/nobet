@@ -6,8 +6,11 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 
 ## [Yayımlanmamış]
 
+### Değişti
+- Pano ile Ayarlar arasında üst menü (Pano | Ayarlar); dişli düğmesi kalktı
+
 ### Eklendi
-- Ayarlar sayfası (`/ayarlar`, sunucu modu; panoda üst çubukta dişli): otomatik
+- Ayarlar sayfası (`/ayarlar`, sunucu modu; üst menüde Pano | Ayarlar): otomatik
   oturumların yeri (ayrı bölüm / ana listede / gizli), uzun iş eşikleri (kabuk ve
   alt ajan, workflow), hangi durumların bildirim göndereceği ve tarama penceresi.
   Ayarlar `~/.claude/nobet-settings.json` dosyasında durur (makineye özgü);
