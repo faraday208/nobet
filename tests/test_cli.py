@@ -63,7 +63,7 @@ class CliTests(unittest.TestCase):
 
         code, output = self._main("uninstall")
         self.assertEqual(0, code)
-        self.assertIn("Kaldirilan girdi: %d" % len(install.MANAGED_EVENTS), output)
+        self.assertIn("Kaldırılan girdi: %d" % len(install.MANAGED_EVENTS), output)
         with open(os.path.join(self.home, "settings.json"), encoding="utf-8") as fh:
             self.assertNotIn("hooks", json.load(fh))
 
@@ -98,8 +98,93 @@ class CliTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             cli.main(["--lang=de"])
 
+    @mock.patch("src.install.hook_script_path",
+                return_value="/repo/klon/hooks/session-log.ps1")
+    def test_install_langEn_printsEnglish(self, _script):
+        code, output = self._main("install", "--lang", "en")
+        self.assertEqual(0, code)
+        self.assertIn("Hook installed: Notification", output)
+        self.assertIn("Settings file", output)
+        self.assertIn("Opening the /hooks menu once also works.", output)
+        self.assertNotIn("kuruldu", output)
+
+    def test_status_nobetLangEn_printsEnglish(self):
+        with mock.patch.dict(os.environ, {"NOBET_LANG": "en"}):
+            _, output = self._main("status")
+        self.assertIn("Installed events: none", output)
+        self.assertIn("(not created yet)", output)
+
+    def test_status_turkish_usesTurkishLetters(self):
+        _, output = self._main("status")
+        self.assertIn("Ayar dosyası", output)
+        self.assertIn("Olay günlüğü", output)
+        self.assertIn("(henüz yok)", output)
+
+    def test_status_labelsAreAligned(self):
+        for lang in ("tr", "en"):
+            _, output = self._main("status", "--lang=" + lang)
+            columns = {line.index(": ") for line in output.splitlines() if line}
+            self.assertEqual(1, len(columns), output)
+
+    def test_dash_langEn_countsInEnglish(self):
+        _, output = self._main("--lang=en", "--out=" + self.out)
+        self.assertIn("0 sessions -> ", output)
+
+    def _help(self, *argv):
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer), self.assertRaises(SystemExit) as caught:
+            cli.main(list(argv))
+        self.assertEqual(0, caught.exception.code)
+        return buffer.getvalue()
+
+    def test_help_followsLangFlag(self):
+        self.assertIn("show this help message and exit", self._help("--lang", "en", "--help"))
+        self.assertIn("file to write the board to", self._help("-h", "--lang=en"))
+
+    def test_help_defaultsToEnvironmentLanguage(self):
+        output = self._help("--help")
+        self.assertIn("bu yardımı göster ve çık", output)
+        self.assertIn("10 saniyede bir yeniden üret", output)
+
+
+class ArgvLangTests(unittest.TestCase):
+    def test_argvLang_readsBothForms(self):
+        self.assertEqual("en", cli.argv_lang(["--lang", "en"]))
+        self.assertEqual("tr", cli.argv_lang(["status", "--lang=tr"]))
+
+    def test_argvLang_ignoresUnsupportedAndMissing(self):
+        self.assertIsNone(cli.argv_lang(["--lang=de"]))
+        self.assertIsNone(cli.argv_lang(["--lang"]))
+        self.assertIsNone(cli.argv_lang([]))
+
+    def test_argvLang_stopsAtDoubleDash(self):
+        self.assertIsNone(cli.argv_lang(["--", "--lang=en"]))
+
+
+class Utf8OutputTests(unittest.TestCase):
+    def test_ansiStream_isSwitchedToUtf8(self):
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="cp1252")
+        cli.utf8_output([stream])
+        stream.write("Ayar dosyası — günlüğü")
+        stream.flush()
+        self.assertEqual("Ayar dosyası — günlüğü".encode("utf-8"), raw.getvalue())
+
+    def test_utf8Stream_isLeftAlone(self):
+        stream = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", errors="strict")
+        cli.utf8_output([stream])
+        self.assertEqual("strict", stream.errors)
+
+    def test_streamWithoutEncoding_isSkipped(self):
+        cli.utf8_output([io.StringIO()])  # hata atmamali
+
 
 class RemoteCliTests(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {"NOBET_LANG": "tr"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _main(self, *argv):
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer), \
@@ -139,6 +224,31 @@ class RemoteCliTests(unittest.TestCase):
             code, output = self._main("status", "--host", "yok-boyle")
         self.assertEqual(1, code)
         self.assertIn("Could not resolve", output)
+
+    def test_host_codedError_isTranslated(self):
+        error = remote.RemoteError(code="timeout", args={"seconds": 5})
+        with mock.patch.object(remote, "hook_status", side_effect=error):
+            code, output = self._main("status", "--host", "devbox", "--lang=en")
+        self.assertEqual(1, code)
+        self.assertIn("devbox: timed out (5 s)", output)
+
+    def test_host_invalidAlias_isRejectedBeforeSsh(self):
+        with mock.patch.object(remote, "hook_status") as status:
+            code, output = self._main("status", "--host=-oProxyCommand=x", "--lang=tr")
+        self.assertEqual(1, code)
+        self.assertIn("geçersiz takma ad", output)
+        status.assert_not_called()
+
+    def test_installHost_englishShowsScriptAndPickupNote(self):
+        result = {"events": ["Stop"], "script": "/s.py", "settings": "/c.json",
+                  "backup": None}
+        with mock.patch.object(remote, "install_hook", return_value=result):
+            _, output = self._main("install", "--host", "devbox", "--lang=en")
+        self.assertIn("Hook installed (devbox): Stop", output)
+        self.assertIn("Script", output)
+        self.assertIn("take\neffect from the next session.", output)
+        self.assertNotIn("/hooks", output)
+        self.assertNotIn("Backup", output)
 
 
 if __name__ == "__main__":

@@ -27,8 +27,10 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 - Türkçe ve İngilizce arayüz (`i18n` modülü): sunucu modunda üst çubukta
   **TR | EN** seçici (seçim çerezde saklanır; yoksa tarayıcı dili, o da yoksa
   sistem dili); dosya ve snapshot modu için `--lang tr|en` ve `NOBET_LANG`.
-  Pano metinleri, bildirimler, sunucu ve uzak makine hata mesajları iki dilde;
-  komut satırı çıktıları şimdilik Türkçe
+  Pano metinleri, bildirimler, sunucu ve uzak makine hata mesajları, komut
+  satırı çıktıları, `--help` ve sunucu günlüğü iki dilde. Türkçe çıktılar
+  artık Türkçe harflerle yazılıyor; dosyaya ya da pipe'a yönlendirilen çıktı
+  UTF-8 kodlanıyor
 - Masaüstü bildirimi (sunucu modu): bir oturum izin ya da cevap beklemeye yeni
   geçtiğinde tarayıcı bildirimi gelir; üst çubuktaki **Bildirimleri aç** ile
   açılıp kapanır. Bildirimi `/sw.js` service worker'ı gösterir, sayfa yenilense

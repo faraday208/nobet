@@ -113,9 +113,9 @@ class App:
             try:
                 ms = self.refresh()
                 if verbose:
-                    _log("tarama %d ms" % ms)
+                    _log(i18n.text(self.lang, "log_scan", ms=ms))
             except Exception as exc:  # dongu olmemeli
-                _log("tarama hatasi: %s" % exc)
+                _log(i18n.text(self.lang, "log_scan_error", error=exc))
 
     def changed(self):
         """Makine eklenince/kaldirilinca taramayi hemen kos ve bitmesini bekle.
@@ -126,7 +126,7 @@ class App:
         try:
             self.refresh()
         except Exception as exc:
-            _log("tarama hatasi: %s" % exc)
+            _log(i18n.text(self.lang, "log_scan_error", error=exc))
 
     def stop(self):
         self._stop.set()
@@ -163,14 +163,14 @@ class App:
         if code != 200:
             return code, info
         registry.add(alias, info["python"])
-        _log("eklendi: %s (%s)" % (alias, info["python"]))
+        _log(i18n.text(self.lang, "log_added", alias=alias, python=info["python"]))
         self.changed()
         return 200, info
 
     def api_remove(self, alias, lang=None):
         if not registry.remove(alias):
             return 404, self._err(lang, "api_not_registered")
-        _log("kaldirildi: %s" % alias)
+        _log(i18n.text(self.lang, "log_removed", alias=alias))
         self.changed()
         return 200, {"ok": True}
 
@@ -186,7 +186,8 @@ class App:
                 result = self.remote_install_fn(alias, host["python"])
             except remote.RemoteError as exc:
                 return 502, {"ok": False, "error": _remote_message(exc, lang)}
-        _log("hook kuruldu: %s (yedek: %s)" % (alias, result.get("backup")))
+        _log(i18n.text(self.lang, "log_hook", alias=alias,
+                           backup=result.get("backup")))
         self.changed()
         result["ok"] = True
         return 200, result
@@ -253,7 +254,7 @@ def make_handler(app):
                 try:
                     page = app.page(self._lang())
                 except Exception as exc:  # sunucu olmesin; hata gorunur olsun
-                    _log("sayfa hatasi: %s" % exc)
+                    _log(i18n.text(app.lang, "log_page_error", error=exc))
                     return self._json(500, {"ok": False, "error": str(exc)[:200]})
                 return self._send(200, page, "text/html; charset=utf-8")
             if path == "/sw.js":
@@ -310,7 +311,7 @@ def make_handler(app):
                 else:
                     code, payload = 404, app._err(lang, "api_not_found")
             except Exception as exc:  # sunucu olmesin, hata sayfada gorunsun
-                _log("istek hatasi: %s" % exc)
+                _log(i18n.text(app.lang, "log_request_error", error=exc))
                 code, payload = 500, {"ok": False, "error": str(exc)[:200]}
             return self._json(code, payload)
 
@@ -347,13 +348,12 @@ def serve(port=DEFAULT_PORT, hours=scanner.DEFAULT_WINDOW_HOURS, open_browser=Fa
     try:
         httpd = make_server(app, port)
     except OSError as exc:
-        print("Port %d acilamadi (%s). Nobet zaten calisiyor olabilir; "
-              "baska port icin --port kullan." % (port, exc))
+        print(i18n.text(app.lang, "cli_port_busy", port=port, error=exc))
         return 1
 
     url = "http://127.0.0.1:%d/" % httpd.server_address[1]
     ms = app.refresh()  # ilk sayfa bos gelmesin
-    print("Nobet: %s  (ilk tarama %d ms, durdurmak icin Ctrl+C)" % (url, ms))
+    print(i18n.text(app.lang, "cli_serving", url=url, ms=ms))
     threading.Thread(target=app.loop, args=(SCAN_INTERVAL, verbose),
                      daemon=True).start()
     if open_browser:
@@ -361,7 +361,7 @@ def serve(port=DEFAULT_PORT, hours=scanner.DEFAULT_WINDOW_HOURS, open_browser=Fa
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\ndurduruldu")
+        print("\n" + i18n.text(app.lang, "cli_stopped"))
     finally:
         app.stop()
         httpd.server_close()

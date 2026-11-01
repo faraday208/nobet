@@ -73,7 +73,8 @@ Pano Türkçe ve İngilizce kullanılabilir. Marka adı her iki dilde "Nöbet" k
   `LANG`, ardından işletim sisteminin yerel ayarı) kullanılır.
 
 Sistem dili Türkçe değilse varsayılan İngilizcedir. Komut satırı çıktıları
-(`install`, `status`, `uninstall`) şimdilik yalnızca Türkçedir.
+(`install`, `status`, `uninstall`, `serve`) ve `--help` de aynı kuralla seçilen
+dilde yazılır. Çıktı bir dosyaya ya da pipe'a yönlendirildiğinde UTF-8 kodlanır.
 
 ## 🖧 Uzak makineler
 
@@ -129,7 +130,7 @@ Sunucu senin SSH anahtarlarınla uzak komut tetiklediği için:
 | `python -m src --snapshot` | Yenilenmeyen sürüm — paylaşmak için |
 | `python -m src --out=yol.html` | Çıktı dosyasını değiştirir |
 | `python -m src --hours=24` | Tarama penceresini genişletir (varsayılan 12 saat) |
-| `python -m src --lang en` | Pano dili (`tr` / `en`); `serve` için çerez ve tarayıcı dili yoksa varsayılan |
+| `python -m src --lang en` | Pano ve komut çıktılarının dili (`tr` / `en`); `serve` için çerez ve tarayıcı dili yoksa varsayılan |
 | `python -m src serve` | Yerel sunucu: pano + "PC ekle" + masaüstü bildirimi (`--port`, `--open`, `--verbose`) |
 | `python -m src install` | Hook'u `settings.json`'a kurar |
 | `python -m src uninstall` | Yalnızca kendi kurduğu girdileri kaldırır |

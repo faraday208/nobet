@@ -10,13 +10,17 @@
 
 ``install`` / ``uninstall`` / ``status`` komutlari ``--host <takma ad>`` ile
 uzak makinede calisir (SSH; uzak makineye repo kurmak gerekmez).
+
+Ciktilar ve ``--help`` panoyla ayni dilde: ``--lang`` > ``NOBET_LANG`` > sistem dili.
 """
 
 import argparse
+import codecs
 import os
 import sys
 import time
 
+from . import hosts as registry
 from . import i18n
 from . import install as installer
 from . import remote
@@ -32,6 +36,43 @@ DEFAULT_OUT = os.path.join(scanner.claude_home(), "session-dash.html")
 WATCH_INTERVAL = 10
 
 
+def utf8_output(streams=None):
+    """Konsol disina (pipe, dosya) giden ciktiyi UTF-8'e cevirir.
+
+    Windows'ta yonlendirilen cikti ANSI kod sayfasiyla (cp1252 gibi) yazilir;
+    orada Turkce harfler yok ve ``print`` UnicodeEncodeError atar. Gercek konsol
+    Python 3.6'dan beri zaten UTF-8, Linux da cogunlukla oyle; onlara dokunulmaz.
+    """
+    for stream in (sys.stdout, sys.stderr) if streams is None else streams:
+        encoding = getattr(stream, "encoding", None)
+        if not encoding or not hasattr(stream, "reconfigure"):
+            continue  # StringIO gibi bayt yazmayan akislar
+        try:
+            if codecs.lookup(encoding).name == "utf-8":
+                continue
+        except LookupError:
+            pass
+        try:
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (ValueError, OSError):
+            pass
+
+
+def argv_lang(argv):
+    """``--lang`` degerini argparse'tan once okur; ``--help`` de o dilde ciksin."""
+    for index, arg in enumerate(argv):
+        if arg == "--":
+            break
+        value = None
+        if arg == "--lang" and index + 1 < len(argv):
+            value = argv[index + 1]
+        elif arg.startswith("--lang="):
+            value = arg[len("--lang="):]
+        if value in i18n.LANGS:
+            return value
+    return None
+
+
 def write_dashboard(out, snapshot=False, hours=scanner.DEFAULT_WINDOW_HOURS,
                     fleet=None, lang=None):
     rows, statuses = (fleet or remote.Fleet()).scan(hours)
@@ -45,122 +86,146 @@ def write_dashboard(out, snapshot=False, hours=scanner.DEFAULT_WINDOW_HOURS,
     return len(rows)
 
 
-def build_parser():
-    parser = argparse.ArgumentParser(
-        prog="nobet",
-        description="Ayni anda acik Claude Code oturumlarini tek ekranda gosterir.",
-    )
+def build_parser(lang=None):
+    lang = lang or i18n.detect_default()
+
+    def t(key, **kw):
+        return i18n.text(lang, key, **kw)
+
+    parser = argparse.ArgumentParser(prog="nobet", description=t("cli_description"),
+                                     add_help=False)
+    parser.add_argument("-h", "--help", action="help", help=t("cli_help_help"))
     parser.add_argument("command", nargs="?", default="dash",
                         choices=["dash", "serve", "install", "uninstall", "status"],
-                        help="varsayilan: dash")
-    parser.add_argument("--out", default=DEFAULT_OUT,
-                        help="panonun yazilacagi dosya")
+                        help=t("cli_help_command"))
+    parser.add_argument("--out", default=DEFAULT_OUT, help=t("cli_help_out"))
     parser.add_argument("--hours", type=int, default=scanner.DEFAULT_WINDOW_HOURS,
-                        help="kac saat geriye bakilsin")
-    parser.add_argument("--snapshot", action="store_true",
-                        help="otomatik yenilemeyi kapat")
+                        help=t("cli_help_hours"))
+    parser.add_argument("--snapshot", action="store_true", help=t("cli_help_snapshot"))
     parser.add_argument("--watch", action="store_true",
-                        help="%d saniyede bir yeniden uret" % WATCH_INTERVAL)
+                        help=t("cli_help_watch", seconds=WATCH_INTERVAL))
     parser.add_argument("--port", type=int, default=server.DEFAULT_PORT,
-                        help="serve: dinlenecek port (yalnizca 127.0.0.1)")
-    parser.add_argument("--open", action="store_true",
-                        help="serve: panoyu tarayicida ac")
-    parser.add_argument("--verbose", action="store_true",
-                        help="serve: her taramanin suresini yaz")
-    parser.add_argument("--lang", choices=i18n.LANGS, default=None,
-                        help="pano dili (tr veya en); varsayilan: NOBET_LANG ya da "
-                             "sistem dili")
-    parser.add_argument("--host",
-                        help="install/uninstall/status: uzak makinenin SSH takma adi")
+                        help=t("cli_help_port"))
+    parser.add_argument("--open", action="store_true", help=t("cli_help_open"))
+    parser.add_argument("--verbose", action="store_true", help=t("cli_help_verbose"))
+    parser.add_argument("--lang", choices=i18n.LANGS, default=None, help=t("cli_help_lang"))
+    parser.add_argument("--host", help=t("cli_help_host"))
     return parser
 
 
-def remote_command(args):
+def _fields(pairs):
+    """``Etiket : deger`` satirlari; iki nokta ust uste ayni sutunda durur."""
+    width = max(len(label) for label, _ in pairs)
+    for label, value in pairs:
+        print("%s: %s" % (label.ljust(width), value))
+
+
+def _label(lang, key, host=None):
+    label = i18n.text(lang, key)
+    return "%s (%s)" % (label, host) if host else label
+
+
+def print_install(lang, result, host=None):
+    pairs = [(_label(lang, "cli_f_installed", host), ", ".join(result["events"]))]
+    if result.get("script"):
+        pairs.append((i18n.text(lang, "cli_f_script"), result["script"]))
+    pairs.append((i18n.text(lang, "cli_f_settings"), result["settings"]))
+    if result.get("backup"):
+        pairs.append((i18n.text(lang, "cli_f_backup"), result["backup"]))
+    _fields(pairs)
+    print()
+    note = i18n.text(lang, "cli_pickup")
+    print(note if host else note + i18n.text(lang, "cli_pickup_local"))
+
+
+def print_uninstall(lang, result, host=None):
+    pairs = [(_label(lang, "cli_f_removed", host), result["removed"])]
+    if result.get("backup"):
+        pairs.append((i18n.text(lang, "cli_f_backup"), result["backup"]))
+    _fields(pairs)
+
+
+def print_status(lang, info, host=None):
+    pairs = []
+    if host:
+        pairs.append((i18n.text(lang, "cli_f_machine"),
+                      "%s (%s)" % (host, info.get("hostname", "?"))))
+    installed = info["installed"]
+    log_state = "cli_log_exists" if info["events_exists"] else "cli_log_missing"
+    pairs += [
+        (i18n.text(lang, "cli_f_settings"), info["settings"]),
+        (i18n.text(lang, "cli_f_events"),
+         ", ".join(installed) if installed else i18n.text(lang, "cli_none")),
+        (i18n.text(lang, "cli_f_log"),
+         "%s %s" % (info["events_file"], i18n.text(lang, log_state))),
+    ]
+    _fields(pairs)
+
+
+def remote_command(args, lang):
     """``install`` / ``uninstall`` / ``status`` komutunu uzak makinede calistirir."""
+    if not registry.valid_alias(args.host):
+        print(i18n.text(lang, "cli_invalid_alias", alias=args.host))
+        return 1
     try:
         python = remote.python_for(args.host)
         if args.command == "install":
-            result = remote.install_hook(args.host, python)
-            print("Hook kuruldu (%s):" % args.host, ", ".join(result["events"]))
-            print("Script      :", result["script"])
-            print("Ayar dosyasi:", result["settings"])
-            if result.get("backup"):
-                print("Yedek       :", result["backup"])
-            print()
-            print("Acik oturumlar ayarlari baslarken okudu; yeni hook'lar bir sonraki")
-            print("oturumdan itibaren calisir.")
+            print_install(lang, remote.install_hook(args.host, python), args.host)
         elif args.command == "uninstall":
-            result = remote.uninstall_hook(args.host, python)
-            print("Kaldirilan girdi (%s):" % args.host, result["removed"])
-            if result.get("backup"):
-                print("Yedek           :", result["backup"])
+            print_uninstall(lang, remote.uninstall_hook(args.host, python), args.host)
         else:
-            info = remote.hook_status(args.host, python)
-            installed = info["installed"]
-            print("Makine       :", "%s (%s)" % (args.host, info.get("hostname", "?")))
-            print("Ayar dosyasi :", info["settings"])
-            print("Kurulu olaylar:", ", ".join(installed) if installed else "yok")
-            print("Olay gunlugu :", info["events_file"],
-                  "(var)" if info["events_exists"] else "(henuz yok)")
-    except (remote.RemoteError, ValueError) as exc:
+            print_status(lang, remote.hook_status(args.host, python), args.host)
+    except remote.RemoteError as exc:
+        print("%s: %s" % (args.host, exc.translate(lang)))
+        return 1
+    except ValueError as exc:
         print("%s: %s" % (args.host, exc))
         return 1
     return 0
 
 
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    utf8_output()
+    argv = sys.argv[1:] if argv is None else list(argv)
+    lang = argv_lang(argv) or i18n.detect_default()
+    args = build_parser(lang).parse_args(argv)
+    lang = args.lang or lang
 
     if args.host and args.command in ("install", "uninstall", "status"):
-        return remote_command(args)
-
-    lang = args.lang or i18n.detect_default()
+        return remote_command(args, lang)
 
     if args.command == "serve":
         return server.serve(args.port, args.hours, open_browser=args.open,
                             verbose=args.verbose, lang=lang)
 
     if args.command == "install":
-        result = installer.install()
-        print("Hook kuruldu:", ", ".join(result["events"]))
-        print("Ayar dosyasi:", result["settings"])
-        if result["backup"]:
-            print("Yedek       :", result["backup"])
-        print()
-        print("Acik oturumlar ayarlari baslarken okudu; yeni hook'lar bir sonraki")
-        print("oturumdan itibaren calisir. /hooks menusunu bir kez acmak da yeter.")
+        print_install(lang, installer.install())
         return 0
 
     if args.command == "uninstall":
-        result = installer.uninstall()
-        print("Kaldirilan girdi:", result["removed"])
-        if result["backup"]:
-            print("Yedek           :", result["backup"])
+        print_uninstall(lang, installer.uninstall())
         return 0
 
     if args.command == "status":
-        info = installer.status()
-        installed = info["installed"]
-        print("Ayar dosyasi :", info["settings"])
-        print("Kurulu olaylar:", ", ".join(installed) if installed else "yok")
-        print("Olay gunlugu :", info["events_file"],
-              "(var)" if info["events_exists"] else "(henuz yok)")
+        print_status(lang, installer.status())
         return 0
 
     if args.watch:
-        print("izleniyor - durdurmak icin Ctrl+C")
+        print(i18n.text(lang, "cli_watching"))
         fleet = remote.Fleet()  # erisilemeyen makinenin geri cekilmesi dongu boyunca surer
         try:
             while True:
                 count = write_dashboard(args.out, args.snapshot, args.hours, fleet, lang)
-                sys.stdout.write("\r%s  %d oturum yazildi " %
-                                 (time.strftime("%H:%M:%S"), count))
+                sys.stdout.write("\r%s " % i18n.text(
+                    lang, "cli_watch_tick", time=time.strftime("%H:%M:%S"),
+                    sessions=i18n.count(lang, count, "sessions")))
                 sys.stdout.flush()
                 time.sleep(WATCH_INTERVAL)
         except KeyboardInterrupt:
-            print("\ndurduruldu")
+            print("\n" + i18n.text(lang, "cli_stopped"))
         return 0
 
     count = write_dashboard(args.out, args.snapshot, args.hours, lang=lang)
-    print("%d oturum -> %s" % (count, args.out))
+    print(i18n.text(lang, "cli_wrote", sessions=i18n.count(lang, count, "sessions"),
+                    path=args.out))
     return 0

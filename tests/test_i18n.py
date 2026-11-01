@@ -147,7 +147,16 @@ class StringsTests(unittest.TestCase):
 
     def test_strings_englishHasNoTurkishSpecificLetters(self):
         for key, value in i18n.STRINGS["en"].items():
+            # Marka adi iki dilde ayni yazilir; harf denetiminin disinda.
+            value = value.replace("Nöbet", "")
             self.assertFalse(set(value) & set("çğıöşüÇĞİÖŞÜ"), key)
+
+    def test_strings_cliHelp_hasNoPercentSign(self):
+        # argparse yardim metnini % ile bicimler; tek % yardimi patlatir.
+        for lang in i18n.LANGS:
+            for key, value in i18n.STRINGS[lang].items():
+                if key.startswith("cli_help_"):
+                    self.assertNotIn("%", value, key)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
-"""Pano metinleri ve bicim yardimcilari: Turkce ve Ingilizce.
+"""Arayuz metinleri ve bicim yardimcilari: Turkce ve Ingilizce.
 
-Yalnizca pano (sunucu, dosya ve snapshot modu) cevrilir; komut satiri ciktilari
-Turkce kalir. Marka adi "Nöbet" her iki dilde aynen durur, bu yuzden sozlukte yok.
+Pano (sunucu, dosya ve snapshot modu), komut satiri ciktilari ve sunucu gunlugu
+cevrilir. Marka adi "Nöbet" her iki dilde aynen durur; ayri bir anahtari yok.
 
 Tek kaynak ``STRINGS``: ``{"tr": {...}, "en": {...}}``. Iki dilin anahtar kumesi
 ayni olmak zorunda (testle denetlenir). Anahtar onekleri:
@@ -11,6 +11,7 @@ ayni olmak zorunda (testle denetlenir). Anahtar onekleri:
   ``window.NOBET_TEXT`` olarak gonderilir (:func:`js_texts`)
 * ``rerr_`` — uzak makine hata kodlari (``remote`` uretir, ``render`` cevirir)
 * ``api_`` — sunucu API hata iletileri
+* ``cli_`` — komut satiri ciktilari ve ``--help``; ``log_`` — sunucu gunlugu (stderr)
 """
 
 import locale
@@ -152,6 +153,52 @@ STRINGS = {
         "api_body_too_large": "gövde çok büyük",
         "api_bad_json": "bozuk JSON",
         "api_invalid_request": "geçersiz istek",
+        # ---- komut satiri ----
+        "sessions": "oturum",
+        "sessions_one": "oturum",
+        "cli_description": "Aynı anda açık Claude Code oturumlarını tek ekranda gösterir.",
+        "cli_help_help": "bu yardımı göster ve çık",
+        "cli_help_command": "varsayılan: dash",
+        "cli_help_out": "panonun yazılacağı dosya",
+        "cli_help_hours": "kaç saat geriye bakılsın",
+        "cli_help_snapshot": "otomatik yenilemeyi kapat",
+        "cli_help_watch": "{seconds} saniyede bir yeniden üret",
+        "cli_help_port": "serve: dinlenecek port (yalnızca 127.0.0.1)",
+        "cli_help_open": "serve: panoyu tarayıcıda aç",
+        "cli_help_verbose": "serve: her taramanın süresini yaz",
+        "cli_help_lang": ("arayüz dili, pano ve komut çıktıları için (tr ya da en); "
+                          "varsayılan: NOBET_LANG ya da sistem dili"),
+        "cli_help_host": "install/uninstall/status: uzak makinenin SSH takma adı",
+        "cli_f_installed": "Hook kuruldu",
+        "cli_f_script": "Script",
+        "cli_f_settings": "Ayar dosyası",
+        "cli_f_backup": "Yedek",
+        "cli_f_removed": "Kaldırılan girdi",
+        "cli_f_machine": "Makine",
+        "cli_f_events": "Kurulu olaylar",
+        "cli_f_log": "Olay günlüğü",
+        "cli_none": "yok",
+        "cli_log_exists": "(var)",
+        "cli_log_missing": "(henüz yok)",
+        "cli_pickup": ("Açık oturumlar ayarları başlarken okudu; yeni hook'lar bir sonraki\n"
+                       "oturumdan itibaren çalışır."),
+        "cli_pickup_local": " /hooks menüsünü bir kez açmak da yeter.",
+        "cli_invalid_alias": "geçersiz takma ad: {alias}",
+        "cli_watching": "izleniyor; durdurmak için Ctrl+C",
+        "cli_watch_tick": "{time}  {sessions} yazıldı",
+        "cli_wrote": "{sessions} -> {path}",
+        "cli_stopped": "durduruldu",
+        "cli_port_busy": ("Port {port} açılamadı ({error}). Nöbet zaten çalışıyor olabilir; "
+                          "başka port için --port kullan."),
+        "cli_serving": "Nöbet: {url}  (ilk tarama {ms} ms, durdurmak için Ctrl+C)",
+        # ---- sunucu gunlugu (stderr) ----
+        "log_scan": "tarama {ms} ms",
+        "log_scan_error": "tarama hatası: {error}",
+        "log_added": "eklendi: {alias} ({python})",
+        "log_removed": "kaldırıldı: {alias}",
+        "log_hook": "hook kuruldu: {alias} (yedek: {backup})",
+        "log_page_error": "sayfa hatası: {error}",
+        "log_request_error": "istek hatası: {error}",
     },
     "en": {
         "state_permission": "Needs permission",
@@ -269,6 +316,50 @@ STRINGS = {
         "api_body_too_large": "body too large",
         "api_bad_json": "malformed JSON",
         "api_invalid_request": "invalid request",
+        "sessions": "sessions",
+        "sessions_one": "session",
+        "cli_description": "Shows every open Claude Code session on one screen.",
+        "cli_help_help": "show this help message and exit",
+        "cli_help_command": "default: dash",
+        "cli_help_out": "file to write the board to",
+        "cli_help_hours": "how many hours back to look",
+        "cli_help_snapshot": "turn off auto-refresh",
+        "cli_help_watch": "regenerate every {seconds} seconds",
+        "cli_help_port": "serve: port to listen on (127.0.0.1 only)",
+        "cli_help_open": "serve: open the board in the browser",
+        "cli_help_verbose": "serve: log how long each scan takes",
+        "cli_help_lang": ("interface language for the board and command output (tr or en); "
+                          "default: NOBET_LANG or the system language"),
+        "cli_help_host": "install/uninstall/status: SSH alias of the remote machine",
+        "cli_f_installed": "Hook installed",
+        "cli_f_script": "Script",
+        "cli_f_settings": "Settings file",
+        "cli_f_backup": "Backup",
+        "cli_f_removed": "Entries removed",
+        "cli_f_machine": "Machine",
+        "cli_f_events": "Installed events",
+        "cli_f_log": "Event log",
+        "cli_none": "none",
+        "cli_log_exists": "(exists)",
+        "cli_log_missing": "(not created yet)",
+        "cli_pickup": ("Open sessions read their settings at startup; the new hooks take\n"
+                       "effect from the next session."),
+        "cli_pickup_local": " Opening the /hooks menu once also works.",
+        "cli_invalid_alias": "invalid alias: {alias}",
+        "cli_watching": "watching; press Ctrl+C to stop",
+        "cli_watch_tick": "{time}  wrote {sessions}",
+        "cli_wrote": "{sessions} -> {path}",
+        "cli_stopped": "stopped",
+        "cli_port_busy": ("Could not open port {port} ({error}). Nöbet may already be "
+                          "running; use --port to pick another port."),
+        "cli_serving": "Nöbet: {url}  (first scan {ms} ms, press Ctrl+C to stop)",
+        "log_scan": "scan {ms} ms",
+        "log_scan_error": "scan error: {error}",
+        "log_added": "added: {alias} ({python})",
+        "log_removed": "removed: {alias}",
+        "log_hook": "hook installed: {alias} (backup: {backup})",
+        "log_page_error": "page error: {error}",
+        "log_request_error": "request error: {error}",
     },
 }
 
