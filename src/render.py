@@ -153,6 +153,17 @@ def _badge(rec, lang="tr"):
     return '<span class="badge b-%s">%s</span>' % (tone, esc(_state_label(rec, lang)))
 
 
+def _long_title(rec, lang):
+    """Uzun is rozetinin ``title`` metni (kacilmis): aciklama, kimlik, yerel saat."""
+    stamp = time.strftime("%H:%M", time.localtime(rec.get("bg_long_started") or 0))
+    desc = " ".join(str(rec.get("bg_long_desc") or "").split())
+    text = i18n.text(lang, "bg_long_title", desc=desc,
+                     id=rec.get("bg_long_id") or "", time=stamp)
+    if not desc:
+        text = text[len(" · "):] if text.startswith(" · ") else text
+    return html.escape(text)
+
+
 def render_row(rec, context_window=CONTEXT_WINDOW, show_host=False, lang="tr"):
     """Oturum tablosunun tek satiri (``<tr>``)."""
     _label, group, tone = _meta(rec)
@@ -166,6 +177,11 @@ def render_row(rec, context_window=CONTEXT_WINDOW, show_host=False, lang="tr"):
     if rec.get("background"):
         parts.append('<span class="m-bg">%s</span>'
                      % i18n.count(lang, rec["background"], "bg_tasks"))
+    if rec.get("bg_long"):
+        parts.append('<span class="m-long" title="%s">%s</span>'
+                     % (_long_title(rec, lang), _t(
+                         lang, "bg_long", count=rec["bg_long"],
+                         age=format_age(rec.get("bg_long_age") or 0, lang))))
     if rec.get("subagents"):
         parts.append("<span>%s</span>" % i18n.count(lang, rec["subagents"], "subagents"))
     if rec.get("workflows"):
@@ -297,6 +313,22 @@ def _down_notes(statuses, lang="tr"):
     return "".join(notes)
 
 
+def _long_notes(rows, lang="tr"):
+    """Uzun suren arka plan isi olan her oturum icin satira giden not."""
+    notes = []
+    for r in rows or []:
+        if not r.get("bg_long"):
+            continue
+        title = " ".join(str(r.get("title") or i18n.text(lang, "untitled")).split())
+        if len(title) > 40:
+            title = title[:39].rstrip() + "…"
+        text = html.escape(i18n.text(
+            lang, "long_note", title=title, age=format_age(r.get("bg_long_age") or 0, lang)))
+        notes.append('<a class="long" href="#s-%s">%s%s</a>'
+                     % (esc(r.get("sid") or r.get("short")), _WARN_ICON, text))
+    return "".join(notes)
+
+
 def _hook_gap(statuses):
     """Hook'u tam olmayan, erisilebilir makineler (erisilemeyenin durumu bilinmez)."""
     return [s for s in statuses or [] if s.get("ok") and not s.get("hook")]
@@ -349,7 +381,7 @@ def render_hook_notice(statuses, mode, lang="tr"):
 
 def render_toolbar(rows, statuses, server, lang="tr"):
     """Filtre cubugu (yalnizca sunucu modu). Dosya modunda yalnizca uyari."""
-    notes = _down_notes(statuses, lang)
+    notes = _down_notes(statuses, lang) + _long_notes(rows, lang)
     if not server:
         return '<div class="notes">%s</div>' % notes if notes else ""
     counts = _group_counts(rows)

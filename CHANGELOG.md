@@ -7,6 +7,9 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 ## [Yayımlanmamış]
 
 ### Eklendi
+- Uzun süren arka plan işi uyarısı: kabuk/alt ajan 30 dk, workflow 2 sa eşiğini
+  aşınca satırda amber "uzun sürüyor" rozeti ve üstte satıra bağlanan not
+  (`LONG_TASK_SECONDS`). Satırlara `id="s-<oturum>"` bağlantı hedefi eklendi
 - Uzak makineler: SSH ile bağlanılan makinelerdeki oturumlar aynı panoda,
   makine etiketiyle görünür (`remote` modülü). Uzak makineye kurulum gerekmez —
   tarama kodu `ssh <takma ad> python3 -` ile gönderilir, yalnızca JSON döner

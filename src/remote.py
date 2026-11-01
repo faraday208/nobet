@@ -321,9 +321,10 @@ def hook_status(alias, python, runner=None):
 
 
 _INT_FIELDS = ("messages", "tokens", "idle_seconds", "subagents", "workflows",
-               "background")
+               "background", "bg_long", "bg_long_age", "bg_long_started")
 _TEXT_FIELDS = ("sid", "short", "project", "cwd", "title", "last_prompt",
-                "branch", "mode", "last_tool", "state_label")
+                "branch", "mode", "last_tool", "state_label", "bg_long_desc",
+                "bg_long_id")
 
 
 def _to_int(value):

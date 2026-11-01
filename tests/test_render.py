@@ -101,6 +101,40 @@ class RenderRowTests(unittest.TestCase):
         self.assertNotIn("m-bg", render.render_row(record(background=0)))
         self.assertNotIn("m-bg", render.render_row(record()))
 
+    def test_renderRow_longTask_spanTitleAndRowId(self):
+        rec = record(bg_long=2, bg_long_age=3900, bg_long_desc="Derleme <b>",
+                     bg_long_id="blvf6", bg_long_started=1_793_528_909)
+        tr = render.render_row(rec)
+        self.assertIn('<span class="m-long" title="Derleme &lt;b&gt; · blvf6 · başlangıç ',
+                      tr)
+        self.assertIn("2 iş uzun sürüyor · 1 sa 05 dk</span>", tr)
+        self.assertIn('id="s-abcdef12-3456"', tr)
+        self.assertNotIn("<b>", tr)
+        en = render.render_row(rec, lang="en")
+        self.assertIn("2 long-running · 1 h 05 min", en)
+        self.assertIn("· started ", en)
+
+    def test_renderRow_longTaskWithoutDesc_titleStartsWithId(self):
+        rec = record(bg_long=1, bg_long_age=2000, bg_long_id="x1", bg_long_started=0)
+        self.assertIn('title="x1 · başlangıç ', render.render_row(rec))
+
+    def test_renderRow_noLongTask_noSpan(self):
+        self.assertNotIn("m-long", render.render_row(record(bg_long=0)))
+        self.assertNotIn("m-long", render.render_row(record()))
+
+    def test_toolbar_longNote_linksToRowAndEscapesTitle(self):
+        rec = record(bg_long=1, bg_long_age=7200, title="<b>x</b>")
+        for server in (False, True):
+            html = render.render_toolbar([rec], [], server)
+            self.assertIn('<a class="long" href="#s-abcdef12-3456">', html)
+            self.assertIn("arka plan işi 2 sa sürüyor", html)
+            self.assertNotIn("<b>", html)
+        self.assertIn("background task running for 2 h",
+                      render.render_toolbar([rec], [], False, "en"))
+        self.assertEqual("", render.render_toolbar([record()], [], False))
+        self.assertNotIn('class="long"', render.render([record()]))
+        self.assertIn('class="long"', render.render([rec], snapshot=True))
+
     def test_stateLabels_useTurkishCapitals(self):
         labels = {meta[0] for meta in render.STATE_META.values()}
         self.assertEqual({"İzin bekliyor", "Seni bekliyor", "Çalışıyor",

@@ -241,6 +241,11 @@ Sıra önemli — aksiyon gerektiren durum her zaman önce gelir:
 Claude Code turu bitince "waiting for your input" bildirimi gönderir; arka plan
 işi sürüyorsa Nöbet bunu "seni bekliyor" saymaz. İzin isteği yine "izin bekliyor"dur.
 
+Arka plan işi kabuk ve alt ajan için 30 dakikayı, workflow için 2 saati geçince
+satırda amber "uzun sürüyor" rozeti ve sayfanın üstünde bir not çıkar (not satıra
+bağlanır). Nöbet takılmış işi gerçekten uzun süren işten ayıramaz; bu bir ipucudur.
+Eşikler `src/scan.py` içindeki `LONG_TASK_SECONDS` sabitindedir.
+
 Kapanan oturum listenin en altında ve solgun tonda gösterilir. `SessionEnd`
 en iyi çabadır: terminal penceresi zorla kapatılırsa hook hiç çalışmaz ve o
 oturum eskisi gibi `idle` görünür.

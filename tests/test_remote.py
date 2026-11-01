@@ -290,6 +290,15 @@ class SanitizeTests(unittest.TestCase):
             row = remote.sanitize({"sid": "a", "background": raw}, "h")
             self.assertEqual(want, row["background"])
 
+    def test_sanitize_longFields_forced(self):
+        row = remote.sanitize({"sid": "a", "bg_long": "2", "bg_long_age": -4,
+                               "bg_long_started": None, "bg_long_desc": "d" * 900,
+                               "bg_long_id": None}, "h")
+        self.assertEqual((2, 0, 0), (row["bg_long"], row["bg_long_age"],
+                                     row["bg_long_started"]))
+        self.assertEqual(remote.TEXT_LIMIT, len(row["bg_long_desc"]))
+        self.assertIsNone(row["bg_long_id"])
+
     def test_sanitize_unknownState_fallsBackToIdle(self):
         self.assertEqual("idle", remote.sanitize({"sid": "a", "state": "x"}, "h")["state"])
 

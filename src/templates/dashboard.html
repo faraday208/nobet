@@ -306,6 +306,14 @@
     color: var(--red); font-size: 13px; text-decoration: none; white-space: nowrap;
   }
   .down:hover { text-decoration: underline; }
+  .long {
+    display: inline-flex; align-items: center; gap: 6px;
+    color: var(--amber-ink); font-size: 13px; text-decoration: none; min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .long svg { flex: none; }
+  .long:hover { text-decoration: underline; }
+  .m-long { color: var(--amber-ink); }
   .host-filter {
     height: 32px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px;
     background: var(--bg); color: var(--ink); font: 400 14px/1 var(--font);

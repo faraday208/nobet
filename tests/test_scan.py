@@ -207,6 +207,117 @@ class BackgroundTests(unittest.TestCase):
         self.assertEqual("running", row["state"])
 
 
+def stamped(entry, iso_time):
+    entry["timestamp"] = iso_time
+    return entry
+
+
+def iso(epoch):
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(epoch))
+
+
+def bg_use(use_id, desc):
+    return {"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": use_id, "name": "Bash",
+         "input": {"description": desc}}]}}
+
+
+def result_for(use_id, text, when):
+    return stamped(user([{"type": "tool_result", "tool_use_id": use_id,
+                          "content": text}]), when)
+
+
+class LongTaskTests(unittest.TestCase):
+    NOW = 1_800_000_000
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="nobet-test-")
+        os.environ["CLAUDE_HOME"] = self.home
+
+    def tearDown(self):
+        os.environ.pop("CLAUDE_HOME", None)
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def _path(self, entries, mtime_ago=300):
+        path = os.path.join(self.home, "projects", "p", "sess-long.jsonl")
+        write_jsonl(path, [assistant()] + entries)
+        os.utime(path, (self.NOW - mtime_ago, self.NOW - mtime_ago))
+        return path
+
+    def _row(self, entries, mtime_ago=300):
+        self._path(entries, mtime_ago)
+        return scan.scan(now=self.NOW)[0]
+
+    def _shell(self, minutes, task="b1", desc="derleme"):
+        when = iso(self.NOW - minutes * 60)
+        return [bg_use("u" + task, desc),
+                result_for("u" + task, "Command running in background with ID: %s. %s"
+                           % (task, out_path(task)), when)]
+
+    def test_parse_kinds_detected(self):
+        path = self._path([
+            started("Command running in background with ID: s1. " + out_path("s1")),
+            started("Workflow launched in background. Task ID: w1"),
+            started("Async agent launched successfully.\nagentId: a1"),
+        ])
+        bg = {t["id"]: t["kind"] for t in scan._parse_transcript(path)["_bg"]}
+        self.assertEqual({"s1": "shell", "w1": "workflow", "a1": "agent"}, bg)
+
+    def test_parse_zTimestamp_parsedAndBadOneIsNone(self):
+        self.assertEqual(1_793_528_909, scan._epoch("2026-11-01T10:28:29.484Z"))
+        for bad in ("bozuk", "", None, 5):
+            self.assertIsNone(scan._epoch(bad))
+
+    def test_scan_badTimestamp_noWarning(self):
+        row = self._row([result_for("u", "Command running in background with ID: b1. "
+                                    + out_path("b1"), "bozuk")])
+        self.assertEqual(1, row["background"])
+        self.assertEqual(0, row["bg_long"])
+
+    def test_scan_descFromToolUse_andWorkflowSummary(self):
+        row = self._row(self._shell(40, desc="x" * 300))
+        self.assertEqual(120, len(row["bg_long_desc"]))
+        when = iso(self.NOW - 130 * 60)
+        row = self._row([result_for("w", "Workflow launched in background. Task ID: w1\n"
+                                    "Summary: Gece testi", when)])
+        self.assertEqual("Gece testi", row["bg_long_desc"])
+        self.assertEqual("w1", row["bg_long_id"])
+
+    def test_scan_shellThreshold_29Under_31Over(self):
+        self.assertEqual(0, self._row(self._shell(29))["bg_long"])
+        row = self._row(self._shell(31))
+        self.assertEqual(1, row["bg_long"])
+        self.assertEqual(31 * 60, row["bg_long_age"])
+        self.assertEqual(self.NOW - 31 * 60, row["bg_long_started"])
+
+    def test_scan_workflowThreshold_119Under_121Over(self):
+        def wf(minutes):
+            return [result_for("w", "Workflow launched in background. Task ID: w1",
+                               iso(self.NOW - minutes * 60))]
+        self.assertEqual(0, self._row(wf(119))["bg_long"])
+        self.assertEqual(1, self._row(wf(121))["bg_long"])
+
+    def test_scan_multipleLong_countsAndPicksOldest(self):
+        row = self._row(self._shell(40, "b1", "yeni") + self._shell(90, "b2", "eski")
+                        + self._shell(5, "b3", "kisa"))
+        self.assertEqual(2, row["bg_long"])
+        self.assertEqual("b2", row["bg_long_id"])
+        self.assertEqual("eski", row["bg_long_desc"])
+
+    def test_scan_internalBgNotInRecord(self):
+        self.assertNotIn("_bg", self._row(self._shell(40)))
+
+    def test_scan_idleBeyondLimit_noLong(self):
+        row = self._row(self._shell(40), mtime_ago=scan.BACKGROUND_MAX_SECONDS + 10)
+        self.assertEqual(0, row["bg_long"])
+        self.assertIsNone(row["bg_long_id"])
+
+    def test_scan_closedTask_notLong(self):
+        row = self._row(self._shell(40) + [notice("b1")])
+        self.assertEqual(0, row["bg_long"])
+        self.assertEqual(0, row["background"])
+
+
 class ClassifyTests(unittest.TestCase):
     def test_classify_notificationWaitingForInput_returnsWaiting(self):
         event = {"event": "Notification", "msg": "Claude is waiting for your input"}

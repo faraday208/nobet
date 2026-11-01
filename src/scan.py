@@ -17,6 +17,7 @@ import json
 import os
 import re
 import time
+from datetime import datetime, timezone
 
 #: Bu pencerenin disindaki oturumlar "kapanmis" sayilir ve listelenmez.
 DEFAULT_WINDOW_HOURS = 12
@@ -26,6 +27,15 @@ DEFAULT_WINDOW_HOURS = 12
 # arka plan isi bitince Claude yeniden cagrilir ve transcript'e yazilir, yani
 # 6 saat sessizlik buyuk ihtimalle kayip istir.
 BACKGROUND_MAX_SECONDS = 6 * 3600
+
+#: Bir arka plan isi bu sureyi asarsa "uzun suruyor" uyarisi verilir (tur basina).
+# Olcum (biten 43 is): kabuk en uzun 27,5 dk, alt ajan 3,2 dk, workflow 99,7 dk;
+# %95'i 26 dk altinda. Kabuk/alt ajan icin 30 dk normalin uzerinde, workflow icin
+# 2 saat. Bu bir ipucudur: takilmis is ile gercekten uzun is ayirt edilemez.
+LONG_TASK_SECONDS = {"shell": 30 * 60, "agent": 30 * 60, "workflow": 2 * 3600}
+
+#: Uzun is aciklamasinin ust siniri (karakter).
+DESC_LIMIT = 120
 
 #: Transcript'e bu sureden daha yeni yazildiysa oturum aktif calisiyor demektir.
 LIVE_SECONDS = 45
@@ -178,22 +188,46 @@ def _result_text(value):
     return ""
 
 
-def _tool_result_texts(entry):
-    """Kayittaki her tool_result blogunun metni (bos liste: tool_result yok)."""
+def _tool_results(entry):
+    """Kayittaki her tool_result blogu: ``[(tool_use_id, metin), ...]``."""
     content = (entry.get("message") or {}).get("content")
     if not isinstance(content, list):
         return []
-    return [_result_text(b.get("content"))
+    return [(b.get("tool_use_id"), _result_text(b.get("content")))
             for b in content
             if isinstance(b, dict) and b.get("type") == "tool_result"]
 
 
+_SUMMARY_RE = re.compile(r"^[ 	]*Summary:[ 	]*(.+)$", re.M)
+
+
 def _background_starts(text):
-    """Bir arac cevabinin baslattigi arka plan islerinin kimlikleri."""
+    """Bir arac cevabinin baslattigi arka plan isleri: ``[(kimlik, tur), ...]``."""
     if "background" not in text and "Async agent" not in text:
         return []  # buyuk ciktilarda kaliplari hic calistirma
-    return (_BG_SHELL_RE.findall(text) + _BG_WORKFLOW_RE.findall(text)
-            + _BG_AGENT_RE.findall(text))
+    return ([(i, "shell") for i in _BG_SHELL_RE.findall(text)]
+            + [(i, "workflow") for i in _BG_WORKFLOW_RE.findall(text)]
+            + [(i, "agent") for i in _BG_AGENT_RE.findall(text)])
+
+
+def _epoch(stamp):
+    """ISO zaman damgasi (``...Z`` sonlu) -> epoch saniye; olmazsa ``None``.
+
+    Python 3.9 ``fromisoformat`` "Z" kabul etmez, o yuzden "+00:00" yapilir.
+    """
+    if not isinstance(stamp, str) or not stamp:
+        return None
+    try:
+        moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return int(moment.timestamp())
+
+
+def _clip(text):
+    return " ".join(str(text).split())[:DESC_LIMIT]
 
 
 def _parse_transcript(path):
@@ -212,7 +246,10 @@ def _parse_transcript(path):
     }
     # Baslatilip kapanis kaydi (bildirim / TaskStop) gelmemis arka plan isleri.
     # Yeni istem sifirlamaz: kullanici is surerken "ne durumdayiz?" diye sorabilir.
-    pending = set()
+    # kimlik -> {"kind", "started" (epoch|None), "desc"}
+    pending = {}
+    # tool_use kimligi -> description (arka plan isinin ne oldugunu soylemek icin).
+    descriptions = {}
 
     for line in _tail(path, TAIL_LINES):
         try:
@@ -222,12 +259,21 @@ def _parse_transcript(path):
 
         kind = entry.get("type")
         if kind in ("user", "attachment", "queue-operation"):
-            results = _tool_result_texts(entry) if kind == "user" else []
+            results = _tool_results(entry) if kind == "user" else []
             if results:
                 # Arac cevabi: yalniz baslangic mesajina bakilir. Icinde alintilanmis
                 # bir bildirim (okunan dosya, log) isi bitmis saydirmaz.
-                for text in results:
-                    pending.update(_background_starts(text))
+                for use_id, text in results:
+                    for task_id, task_kind in _background_starts(text):
+                        desc = descriptions.get(use_id)
+                        if not desc and task_kind == "workflow":
+                            found = _SUMMARY_RE.search(text)
+                            desc = found.group(1) if found else ""
+                        pending[task_id] = {
+                            "kind": task_kind,
+                            "started": _epoch(entry.get("timestamp")),
+                            "desc": _clip(desc or ""),
+                        }
             else:
                 text = _flatten_text(entry)
                 if "<task-notification>" in text:
@@ -235,7 +281,7 @@ def _parse_transcript(path):
                         done = _TASK_ID_RE.search(block)
                         status = _STATUS_RE.search(block)
                         if done and status and status.group(1) != "running":
-                            pending.discard(done.group(1))
+                            pending.pop(done.group(1), None)
         if kind == "ai-title":
             out["title"] = entry.get("aiTitle")
         elif kind == "last-prompt":
@@ -264,11 +310,16 @@ def _parse_transcript(path):
                         name = block.get("name")
                         out["tools"][name] += 1
                         out["last_tool"] = name
+                        args = block.get("input")
+                        args = args if isinstance(args, dict) else {}
+                        if isinstance(block.get("id"), str) and isinstance(
+                                args.get("description"), str):
+                            descriptions[block["id"]] = args["description"]
                         if name == "TaskStop":
-                            args = block.get("input") or {}
-                            pending.discard(args.get("task_id") or args.get("shell_id"))
+                            pending.pop(args.get("task_id") or args.get("shell_id"), None)
 
     out["background"] = len(pending)
+    out["_bg"] = [dict(v, id=k) for k, v in pending.items()]
     return out
 
 
@@ -288,6 +339,26 @@ def _count_children(transcript_path):
 #: Panoda gorunecek sira: aksiyon gerektiren once, kapanmis oturum en sonda.
 STATE_ORDER = {"permission": 0, "waiting": 1, "running": 2, "restarted": 3,
                "done": 4, "idle": 5, "closed": 6}
+
+
+def _long_tasks(bg, now):
+    """Uzun suren isler -> ``bg_long`` alanlari (en yaslisinin ayrintisiyla)."""
+    long_ones = []
+    for task in bg:
+        started = task.get("started")
+        limit = LONG_TASK_SECONDS.get(task.get("kind"))
+        if started is None or limit is None:
+            continue
+        age = int(now - started)
+        if age > limit:
+            long_ones.append((age, task))
+    if not long_ones:
+        return {"bg_long": 0, "bg_long_age": 0, "bg_long_desc": None,
+                "bg_long_id": None, "bg_long_started": 0}
+    age, oldest = max(long_ones, key=lambda x: x[0])
+    return {"bg_long": len(long_ones), "bg_long_age": age,
+            "bg_long_desc": oldest.get("desc") or "", "bg_long_id": oldest["id"],
+            "bg_long_started": int(oldest["started"])}
 
 
 def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None):
@@ -315,6 +386,11 @@ def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None):
         state, label = classify(idle_seconds, events.get(sid), parsed["background"])
 
         rec = dict(parsed)
+        bg = rec.pop("_bg", [])  # uzaga/render'a gitmez
+        if rec["background"] and idle_seconds < BACKGROUND_MAX_SECONDS:
+            rec.update(_long_tasks(bg, now))
+        else:
+            rec.update(_long_tasks([], now))
         rec["tools"] = dict(parsed["tools"].most_common(6))
         rec.update(
             sid=sid,
