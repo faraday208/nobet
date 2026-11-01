@@ -114,6 +114,13 @@ def _hook_installed(pkg):
         return False
 
 
+def _hook_missing(pkg):
+    try:
+        return list(pkg.install.status()["missing"])
+    except Exception:
+        return list(pkg.install.MANAGED_EVENTS)
+
+
 def _probe(pkg, args):
     home = pkg.scan.claude_home()
     sessions = len(pkg.scan.scan(args.get("hours", 12))) if os.path.isdir(home) else 0
@@ -130,7 +137,8 @@ def _scan(pkg, args):
         for key, value in list(row.items()):
             if isinstance(value, str) and len(value) > limit:
                 row[key] = value[:limit]
-    return {"hostname": socket.gethostname(), "rows": rows, "hook": _hook_installed(pkg)}
+    return {"hostname": socket.gethostname(), "rows": rows, "hook": _hook_installed(pkg),
+            "hook_missing": _hook_missing(pkg)}
 
 
 def _hook_dir(args):
@@ -356,11 +364,27 @@ def sort_key(row):
     return (scan.STATE_ORDER.get(row["state"], 9), row["idle_seconds"])
 
 
-def _local_hook_installed():
+def _local_hook_state():
+    """Yerel hook durumu: ``{"hook": bool, "hook_missing": [olaylar]}``."""
     try:
-        return bool(installer.status()["complete"])
+        info = installer.status()
+        return {"hook": bool(info["complete"]),
+                "hook_missing": clean_missing(info.get("missing"), info["complete"])}
     except Exception:
-        return False
+        return {"hook": False, "hook_missing": list(installer.MANAGED_EVENTS)}
+
+
+def clean_missing(value, hook):
+    """Eksik olay listesini temizler (uzaktan gelen deger guvenilmez).
+
+    Hook tam ise bos; liste degilse hook yokmus gibi tum olaylar; liste ise
+    yalnizca bilinen olaylar, ``MANAGED_EVENTS`` sirasinda.
+    """
+    if hook:
+        return []
+    if not isinstance(value, list):
+        return list(installer.MANAGED_EVENTS)
+    return [e for e in installer.MANAGED_EVENTS if e in value]
 
 
 def _error_extra(exc):
@@ -383,9 +407,17 @@ class Fleet:
         self.runner = runner
         self.clock = clock or time.time
         self.local_scan = local_scan or scan.scan
-        self.local_hook = local_hook or _local_hook_installed
+        self.local_hook = local_hook or _local_hook_state
         self.retry_after = retry_after
         self._down = {}  # takma ad -> (basarisiz oldugu an, hata)
+
+    def _local_hook(self):
+        """Enjekte edilen cagri bool (eski) ya da dict dondurebilir."""
+        state = self.local_hook()
+        if isinstance(state, dict):
+            return state
+        hook = bool(state)
+        return {"hook": hook, "hook_missing": [] if hook else list(installer.MANAGED_EVENTS)}
 
     def _scan_local(self, hours):
         label = local_label()
@@ -400,7 +432,7 @@ class Fleet:
         return rows, {"alias": registry.LOCAL, "label": label, "local": True,
                       "ok": True, "count": len(rows),
                       "ms": int((time.time() - started) * 1000),
-                      "hook": self.local_hook()}
+                      **self._local_hook()}
 
     def _scan_host(self, host, hours):
         alias = host["alias"]
@@ -424,9 +456,11 @@ class Fleet:
             status.update(extra)
             return [], status
         self._down.pop(alias, None)
+        hook = bool(payload.get("hook"))
         return rows, {"alias": alias, "label": alias, "ok": True, "count": len(rows),
                       "ms": int((time.time() - started) * 1000),
-                      "hook": bool(payload.get("hook")),
+                      "hook": hook,
+                      "hook_missing": clean_missing(payload.get("hook_missing"), hook),
                       "hostname": str(payload.get("hostname") or "")[:64]}
 
     def _skipped(self, alias, now):

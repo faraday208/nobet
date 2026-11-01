@@ -226,10 +226,37 @@
 
   /* ---- ozet satiri ---- */
   .summary { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-bottom: 16px; color: var(--mute); }
-  .summary span + span::before { content: "·"; margin-right: 10px; }
+  .summary span + span::before, .summary a + span::before { content: "·"; margin-right: 10px; }
   .summary b { color: var(--ink); }
   .summary .is-attn, .summary .is-attn b { color: var(--amber-ink); }
   .summary .is-calm { color: var(--mute); }
+  .summary .is-blind { color: var(--amber-ink); text-decoration: none; }
+  .summary .is-blind:hover { text-decoration: underline; }
+
+  /* ---- hook uyarisi ---- */
+  .notice {
+    margin-bottom: 20px; padding: 12px 16px 6px;
+    background: var(--amber-soft); border: 1px solid var(--strip-line); border-radius: 8px;
+  }
+  .notice-title {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 14px; line-height: 20px; font-weight: 600; color: var(--amber-ink);
+  }
+  .notice-title svg { flex: none; }
+  .notice-body { max-width: 72ch; margin-top: 4px; color: var(--ink); }
+  .notice-list { margin-top: 8px; }
+  .notice-row {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0;
+    border-top: 1px solid var(--strip-sep);
+  }
+  .notice-host { font-weight: 600; }
+  .notice-state { min-width: 0; color: var(--amber-ink); overflow-wrap: anywhere; }
+  .notice-row .btn { margin-left: auto; }
+  .notice-cmd { flex-basis: 100%; min-width: 0; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+  .notice-cmd code {
+    padding: 1px 6px; border: 1px solid var(--strip-line); border-radius: 4px;
+    background: var(--bg); font: 400 12px/18px var(--mono); overflow-wrap: anywhere;
+  }
 
   /* ---- seni bekleyenler ---- */
   .attn {
@@ -406,7 +433,7 @@
     .lang button { min-width: 40px; }
     main { padding: 16px 16px 24px; }
     .summary { gap: 2px 16px; }
-    .summary span + span::before { content: none; }
+    .summary span + span::before, .summary a + span::before { content: none; }
     .toolbar { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; }
     .tools-right { margin-left: 0; }
     .tabs {
@@ -416,6 +443,8 @@
     }
     .tools-right { padding: 8px 0; flex-wrap: wrap; gap: 8px 16px; }
     .attn { padding: 12px; }
+    .notice { padding: 12px 12px 6px; }
+    .notice-row .btn { height: 36px; min-width: 44px; }
     .attn-row {
       grid-template-columns: auto 1fr; grid-template-areas: "badge age" "text text" "where where";
       gap: 4px 12px;
@@ -484,6 +513,7 @@
 <main>
   {{SUMMARY}}
   {{ATTENTION}}
+  {{NOTICE}}
   {{TOOLBAR}}
   {{SESSIONS}}
   {{HOSTS}}

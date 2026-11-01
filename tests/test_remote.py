@@ -83,6 +83,10 @@ class BundleTests(unittest.TestCase):
         self.assertTrue(payload["claude_home"])
         self.assertFalse(payload["hook"])
 
+    def test_scanAction_reportsMissingHookEvents(self):
+        _, payload = self._execute("scan", {"hours": 12, "text_limit": 400})
+        self.assertEqual(list(install.MANAGED_EVENTS), payload["hook_missing"])
+
     def test_installAction_writesHookAndSettings(self):
         hook_dir = os.path.join(self.home, "veri", "nobet")
         _, payload = self._execute("install", {"hook_source": remote.hook_source(),
@@ -356,8 +360,54 @@ class FleetTests(unittest.TestCase):
         by_alias = {s["alias"]: s for s in statuses}
         self.assertTrue(by_alias["devbox"]["ok"])
         self.assertFalse(by_alias["devbox"]["hook"])
+        # Eski uzak cevapta hook_missing yoksa hook yokmus gibi sayilir.
+        self.assertEqual(list(install.MANAGED_EVENTS), by_alias["devbox"]["hook_missing"])
         self.assertFalse(by_alias["buildbox"]["ok"])
         self.assertIn("timed out", by_alias["buildbox"]["error"])
+        self.assertNotIn("hook", by_alias["buildbox"])
+        self.assertNotIn("hook_missing", by_alias["buildbox"])
+
+    def _remote_status(self, **payload_extra):
+        payload = {"ok": True, "hostname": "devbox", "rows": []}
+        payload.update(payload_extra)
+        _, statuses = self._fleet(self._by_alias(payload)).scan(
+            12, host_list=[self.HOSTS[0]])
+        return statuses[1]
+
+    def test_scan_remoteHookMissing_keepsOnlyKnownEventsInManagedOrder(self):
+        status = self._remote_status(hook=False,
+                                     hook_missing=["PreCompact", "Yabanci", 5, "Stop"])
+        self.assertEqual(["Stop", "PreCompact"], status["hook_missing"])
+
+    def test_scan_remoteHookMissing_notAList_fallsBackByHook(self):
+        for bad in ("Stop", None, {"Stop": 1}, 3):
+            status = self._remote_status(hook=False, hook_missing=bad)
+            self.assertEqual(list(install.MANAGED_EVENTS), status["hook_missing"])
+            status = self._remote_status(hook=True, hook_missing=bad)
+            self.assertEqual([], status["hook_missing"])
+
+    def test_scan_remoteHookTrue_ignoresReportedMissing(self):
+        status = self._remote_status(hook=True, hook_missing=["Stop"])
+        self.assertEqual([], status["hook_missing"])
+
+    def test_scan_localHook_boolInjection_derivesMissing(self):
+        fleet = remote.Fleet(runner=FakeRunner(completed()), local_scan=lambda h: [],
+                             local_hook=lambda: False)
+        _, statuses = fleet.scan(12, host_list=[])
+        self.assertFalse(statuses[0]["hook"])
+        self.assertEqual(list(install.MANAGED_EVENTS), statuses[0]["hook_missing"])
+        fleet = remote.Fleet(runner=FakeRunner(completed()), local_scan=lambda h: [],
+                             local_hook=lambda: True)
+        _, statuses = fleet.scan(12, host_list=[])
+        self.assertEqual([], statuses[0]["hook_missing"])
+
+    def test_scan_localHook_dictInjection_isUsedAsIs(self):
+        fleet = remote.Fleet(runner=FakeRunner(completed()), local_scan=lambda h: [],
+                             local_hook=lambda: {"hook": False,
+                                                 "hook_missing": ["PreCompact"]})
+        _, statuses = fleet.scan(12, host_list=[])
+        self.assertFalse(statuses[0]["hook"])
+        self.assertEqual(["PreCompact"], statuses[0]["hook_missing"])
 
     def test_scan_failureWithCode_statusCarriesErrorCode(self):
         def runner(command, **kwargs):

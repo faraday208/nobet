@@ -191,6 +191,15 @@ class InstallTests(unittest.TestCase):
         status = install.status(self.settings)
         self.assertFalse(status["complete"])
         self.assertEqual(len(install.MANAGED_EVENTS) - 1, len(status["installed"]))
+        self.assertEqual(["PreCompact"], status["missing"])
+
+    def test_status_nothingInstalled_missingIsAllEventsInOrder(self):
+        status = install.status(self.settings)
+        self.assertEqual(list(install.MANAGED_EVENTS), status["missing"])
+
+    def test_status_complete_missingIsEmpty(self):
+        install.install(self.settings, script="/x/klon/session-log.py", python="p")
+        self.assertEqual([], install.status(self.settings)["missing"])
 
     def test_uninstall_removesOnlyOurEntries(self):
         install.install(self.settings, script="/x/nobet/session-log.py", python="p")

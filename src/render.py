@@ -15,6 +15,7 @@ import time
 from urllib.parse import quote
 
 from . import i18n
+from . import install
 
 #: Baglam cubuklarini olceklendirmek icin varsayilan context penceresi.
 CONTEXT_WINDOW = 1_000_000
@@ -238,11 +239,16 @@ def _group_counts(rows):
     return counts
 
 
-def render_summary(rows, lang="tr"):
+def render_summary(rows, lang="tr", hook_gap=False):
     counts = _group_counts(rows)
     parts = []
     if not counts["attn"]:
-        parts.append('<span class="is-calm">%s</span>' % _t(lang, "sum_calm"))
+        if hook_gap:
+            # Hook yokken "bekleyen yok" demek yalan olur: pano bekleyeni goremez.
+            parts.append('<a class="is-blind" href="#hook-notice">%s</a>'
+                         % _t(lang, "sum_blind"))
+        else:
+            parts.append('<span class="is-calm">%s</span>' % _t(lang, "sum_calm"))
     for group in GROUPS:
         if counts[group]:
             cls = ' class="is-attn"' if group == "attn" else ""
@@ -286,6 +292,56 @@ def _down_notes(statuses, lang="tr"):
         notes.append('<a class="down" href="#makineler">%s%s</a>'
                      % (_WARN_ICON, esc(text)))
     return "".join(notes)
+
+
+def _hook_gap(statuses):
+    """Hook'u tam olmayan, erisilebilir makineler (erisilemeyenin durumu bilinmez)."""
+    return [s for s in statuses or [] if s.get("ok") and not s.get("hook")]
+
+
+def _install_command(alias):
+    if alias == "local":
+        return "python -m src install"
+    return "python -m src install --host %s" % alias
+
+
+def render_hook_notice(statuses, mode, lang="tr"):
+    """Hook eksik makineler icin uyari kutusu; eksik yoksa bos metin.
+
+    ``mode``: ``"server"`` (Hook kur butonu), ``"file"`` (kurulum komutu),
+    ``"snapshot"`` (yalnizca bilgi).
+    """
+    gap = _hook_gap(statuses)
+    if not gap:
+        return ""
+    rows = []
+    for s in gap:
+        alias = s.get("alias") or ""
+        missing = s.get("hook_missing")
+        partial = (isinstance(missing, list)
+                   and 0 < len(missing) < len(install.MANAGED_EVENTS))
+        if partial:
+            state = (i18n.text(lang, "notice_partial", events=", ".join(missing))
+                     + " · " + i18n.text(lang, "notice_partial_hint"))
+        else:
+            state = i18n.text(lang, "notice_none")
+        row = ('<li class="notice-row"><b class="notice-host">%s</b>'
+               '<span class="notice-state">%s</span>'
+               % (esc(s.get("label") or alias), esc(state)))
+        if mode == "server":
+            row += _button("install-hook", alias, i18n.text(lang, "btn_install_hook"),
+                           i18n.text(lang, "confirm_install"))
+        elif mode == "file":
+            row += ('<span class="notice-cmd">%s <code>%s</code></span>'
+                    % (_t(lang, "notice_cmd"), esc(_install_command(alias))))
+        rows.append(row + "</li>")
+    body = ("" if mode == "snapshot"
+            else '<p class="notice-body">%s</p>' % _t(lang, "notice_body"))
+    return ('<section class="notice" id="hook-notice" aria-labelledby="hook-notice-title">'
+            '<h2 class="notice-title" id="hook-notice-title">%s%s</h2>%s'
+            '<ul class="notice-list">%s</ul></section>'
+            % (_WARN_ICON, _t(lang, "notice_title"), body,
+               "".join("\n      " + r for r in rows)))
 
 
 def render_toolbar(rows, statuses, server, lang="tr"):
@@ -374,7 +430,10 @@ def render_host(status, server=False, lang="tr"):
             hook = i18n.text(lang, "h_hook_installed")
         else:
             hook_missing = True
-            hook = i18n.text(lang, "h_hook_missing" if server else "h_hook_none")
+            missing = status.get("hook_missing")
+            partial = (isinstance(missing, list)
+                       and 0 < len(missing) < len(install.MANAGED_EVENTS))
+            hook = i18n.text(lang, "h_hook_missing" if partial else "h_hook_none")
     else:
         title = esc(_remote_error(status, lang))
         conn = i18n.text(lang, "h_unreachable")
@@ -469,7 +528,6 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
     show_host = bool(hosts) and len(hosts) > 1
     attention = _group_counts(rows)["attn"]
 
-    local = next((s for s in hosts or [] if s.get("local")), None)
     if server:
         right = (_lang_switch(lang) +
                  '<button type="button" class="btn" id="notify-toggle" '
@@ -478,9 +536,6 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
                  '<button type="button" class="btn btn-primary" data-action="open-add">'
                  '%s</button>' % (_BELL_ICON, _t(lang, "notify_enable"),
                                   _t(lang, "add_machine")))
-        if local and local.get("ok") and not local.get("hook"):
-            right = _button("install-hook", "local", i18n.text(lang, "btn_install_hook"),
-                            i18n.text(lang, "confirm_install"), "btn") + right
     elif snapshot:
         right = '<span class="top-note">%s</span>' % _t(
             lang, "snapshot_note",
@@ -505,7 +560,9 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
         "CLOCK": _t(lang, "clock_one" if window_hours == 1 else "clock",
                     time=time.strftime("%H:%M", stamp), hours=window_hours),
         "TOPBAR_RIGHT": right,
-        "SUMMARY": render_summary(rows, lang) if rows else "",
+        "SUMMARY": render_summary(rows, lang, bool(_hook_gap(hosts))) if rows else "",
+        "NOTICE": render_hook_notice(
+            hosts, "snapshot" if snapshot else "server" if server else "file", lang),
         "ATTENTION": render_attention(rows, lang),
         "TOOLBAR": render_toolbar(rows, hosts, bool(server), lang),
         "SESSIONS": render_table(rows, show_host, window_hours, lang),

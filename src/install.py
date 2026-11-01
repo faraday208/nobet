@@ -163,6 +163,7 @@ def status(path=None):
         "settings": path,
         "installed": installed,
         "complete": len(installed) == len(MANAGED_EVENTS),
+        "missing": [e for e in MANAGED_EVENTS if e not in installed],
         "events_file": scan.events_path(),
         "events_exists": os.path.exists(scan.events_path()),
     }

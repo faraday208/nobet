@@ -313,11 +313,13 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("<script>t()", html)
         self.assertEqual(1, html.count("<script>"))  # yalnizca sunucu betigi
 
-    def test_render_serverMode_topbarHookButtonOnlyWhenLocalHookMissing(self):
+    def test_render_serverMode_hookButtonLivesInNoticeNotTopbar(self):
         html = render.render([], hosts=[LOCAL], server={"token": "t"})
-        top = html.split("</header>")[0]
-        self.assertIn('data-action="install-hook" data-alias="local"', top)
+        top, rest = html.split("</header>")
+        self.assertNotIn("install-hook", top)
         self.assertIn('data-action="open-add"', top)
+        notice = re.search(r'<section class="notice".*?</section>', rest, re.S).group(0)
+        self.assertIn('data-action="install-hook" data-alias="local"', notice)
         hooked = render.render([], hosts=[dict(LOCAL, hook=True)], server={"token": "t"})
         self.assertNotIn("install-hook", hooked.split("</header>")[0])
 
@@ -375,7 +377,7 @@ class HostRenderTests(unittest.TestCase):
         # Uzak makine eklenmemisse pano bugunku haliyle ayni kalmali.
         rows = [record(host="laptop")]
         self.assertEqual(render.render(rows, now=0),
-                         render.render(rows, now=0, hosts=[LOCAL]))
+                         render.render(rows, now=0, hosts=[dict(LOCAL, hook=True)]))
 
     def test_render_multipleMachines_showsStripAndRowHost(self):
         html = render.render([record(host="devbox")], hosts=[LOCAL, REMOTE, DOWN])
@@ -404,10 +406,12 @@ class HostRenderTests(unittest.TestCase):
         self.assertIn('http-equiv="refresh"', html)
 
     def test_render_serverMode_machinesTableShowsHookState(self):
-        html = render.render([], hosts=[dict(LOCAL, hook=True), REMOTE],
+        partial = dict(REMOTE, hook_missing=["PreCompact"])
+        html = render.render([], hosts=[dict(LOCAL, hook=True), partial],
                              server={"token": "t"})
         self.assertIn(">kurulu<", html)
         self.assertIn(">eksik<", html)
+        self.assertNotIn(">hook yok<", html)
 
     def test_render_missingHook_isNeutralNotAmber(self):
         html = render.render([], hosts=[LOCAL, REMOTE], server={"token": "t"})
@@ -453,6 +457,113 @@ class HostRenderTests(unittest.TestCase):
         defined = set(re.findall(r"--([a-z-]+):", bare_root))
         used = set(re.findall(r"var\(--([a-z-]+)\)", html))
         self.assertEqual(set(), used - defined - {"tone", "tone-bg"})
+
+
+class HookNoticeTests(unittest.TestCase):
+    PARTIAL = dict(REMOTE, hook_missing=["SessionEnd", "PreCompact"])
+    OK_LOCAL = dict(LOCAL, hook=True)
+    SERVER = {"token": "t"}
+
+    @staticmethod
+    def notice(html):
+        found = re.search(r'<section class="notice".*?</section>', html, re.S)
+        return found.group(0) if found else ""
+
+    def test_notice_serverMode_hasButtonAndNoCommand(self):
+        notice = self.notice(render.render([], hosts=[LOCAL, REMOTE], server=self.SERVER))
+        self.assertIn('id="hook-notice"', notice)
+        self.assertIn('aria-labelledby="hook-notice-title"', notice)
+        self.assertIn('<h2 class="notice-title" id="hook-notice-title">', notice)
+        self.assertIn("Hook eksik: bekleyen oturumlar görünmeyebilir", notice)
+        self.assertIn("Hook olmadan pano", notice)
+        self.assertIn('data-action="install-hook" data-alias="local"', notice)
+        self.assertIn('data-action="install-hook" data-alias="devbox"', notice)
+        self.assertNotIn("python -m src", notice)
+
+    def test_notice_fileMode_hasCommandAndNoButton(self):
+        notice = self.notice(render.render([], hosts=[LOCAL, REMOTE]))
+        self.assertIn("Kurmak için <code>python -m src install</code>", notice)
+        self.assertIn("<code>python -m src install --host devbox</code>", notice)
+        self.assertNotIn("<button", notice)
+        self.assertIn("Hook olmadan pano", notice)
+
+    def test_notice_snapshot_hasNeitherButtonNorCommandNorBody(self):
+        notice = self.notice(render.render([], snapshot=True, hosts=[LOCAL, REMOTE],
+                                           server=self.SERVER))
+        self.assertIn("laptop", notice)
+        self.assertNotIn("<button", notice)
+        self.assertNotIn("<code>", notice)
+        self.assertNotIn("Hook olmadan pano", notice)
+
+    def test_notice_noneAndPartial_showTheirOwnText(self):
+        notice = self.notice(render.render([], hosts=[LOCAL, self.PARTIAL]))
+        self.assertIn("kurulu değil", notice)
+        self.assertIn("eksik: SessionEnd, PreCompact", notice)
+        self.assertIn("Nöbet güncellendi, yeniden kurulmalı", notice)
+
+    def test_notice_allComplete_noNoticeAndPageIsUnchanged(self):
+        done = [self.OK_LOCAL, dict(REMOTE, hook=True)]
+        html = render.render([record()], hosts=done)
+        self.assertEqual("", self.notice(html))
+        self.assertNotIn("{{NOTICE}}", html)
+        self.assertNotIn("hook-notice", html.split("</style>")[1])
+
+    def test_notice_withoutHosts_noNotice(self):
+        self.assertEqual("", self.notice(render.render([record()])))
+
+    def test_notice_unreachableMachine_isNotListed(self):
+        notice = self.notice(render.render([], hosts=[self.OK_LOCAL, DOWN]))
+        self.assertEqual("", notice)
+        notice = self.notice(render.render([], hosts=[LOCAL, DOWN]))
+        self.assertNotIn("buildbox", notice)
+
+    def test_notice_machineNameIsEscaped(self):
+        evil = dict(REMOTE, label="<b>x</b>", alias="dev<i>")
+        for server in (None, self.SERVER):
+            notice = self.notice(render.render([], hosts=[self.OK_LOCAL, evil],
+                                               server=server))
+            self.assertNotIn("<b>x</b>", notice)
+            self.assertNotIn("dev<i>", notice)
+            self.assertIn("&lt;b&gt;x&lt;/b&gt;", notice)
+
+    def test_notice_english_isEnglish(self):
+        notice = self.notice(render.render([], hosts=[LOCAL, self.PARTIAL], lang="en"))
+        self.assertIn("Hook missing: waiting sessions may not show", notice)
+        self.assertIn("incomplete: SessionEnd, PreCompact", notice)
+        self.assertIn("To install", notice)
+        self.assertNotRegex(notice.replace("Nöbet", ""), "[çğıöşüÇĞİÖŞÜ]")
+
+    def test_summary_noWaitingAndHookGap_saysBlind(self):
+        html = render.render([record()], hosts=[LOCAL])
+        self.assertIn('<a class="is-blind" href="#hook-notice">'
+                      'Bekleyen görünmüyor (hook eksik)</a>', html)
+        self.assertNotIn("Seni bekleyen yok", html)
+
+    def test_summary_noWaitingAndHooked_saysCalm(self):
+        html = render.render([record()], hosts=[self.OK_LOCAL])
+        self.assertIn("Seni bekleyen yok", html)
+        self.assertNotIn("Bekleyen görünmüyor", html)
+
+    def test_summary_waitingExists_countStaysEvenWithHookGap(self):
+        html = render.render([record(state="waiting")], hosts=[LOCAL])
+        self.assertIn("seni bekliyor", html)
+        self.assertNotIn("Bekleyen görünmüyor", html)
+
+    def test_summary_englishBlind(self):
+        html = render.render([record()], hosts=[LOCAL], lang="en")
+        self.assertIn("Can&#x27;t see waiting sessions (hook missing)", html)
+
+    def test_hostsTable_noneAndPartialCells_sameInBothModes(self):
+        for server in (None, self.SERVER):
+            html = render.render([], hosts=[LOCAL, self.PARTIAL], server=server)
+            self.assertIn(">hook yok<", html)
+            self.assertIn(">eksik<", html)
+
+    def test_notice_cssHasNoSideStripe(self):
+        html = render.render([], hosts=[LOCAL])
+        rule = re.search(r"\n  \.notice \{(.*?)\}", html, re.S).group(1)
+        self.assertNotIn("border-left", rule)
+        self.assertIn("var(--amber-soft)", rule)
 
 
 class NotifyRenderTests(unittest.TestCase):
