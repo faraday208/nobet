@@ -320,7 +320,8 @@ def hook_status(alias, python, runner=None):
     return run(alias, python, "status", timeout=PROBE_TIMEOUT, runner=runner)
 
 
-_INT_FIELDS = ("messages", "tokens", "idle_seconds", "subagents", "workflows")
+_INT_FIELDS = ("messages", "tokens", "idle_seconds", "subagents", "workflows",
+               "background")
 _TEXT_FIELDS = ("sid", "short", "project", "cwd", "title", "last_prompt",
                 "branch", "mode", "last_tool", "state_label")
 

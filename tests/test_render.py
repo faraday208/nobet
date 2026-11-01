@@ -94,6 +94,13 @@ class RenderRowTests(unittest.TestCase):
         self.assertIn("2 alt ajan", html)
         self.assertIn("1 workflow", html)
 
+    def test_renderRow_background_showsCountInBothLanguages(self):
+        self.assertIn("1 arka plan işi", render.render_row(record(background=1)))
+        self.assertIn("1 background task",
+                      render.render_row(record(background=1), lang="en"))
+        self.assertNotIn("m-bg", render.render_row(record(background=0)))
+        self.assertNotIn("m-bg", render.render_row(record()))
+
     def test_stateLabels_useTurkishCapitals(self):
         labels = {meta[0] for meta in render.STATE_META.values()}
         self.assertEqual({"İzin bekliyor", "Seni bekliyor", "Çalışıyor",

@@ -32,6 +32,181 @@ def assistant(tool=None, tokens=0, cwd="C:\\Workspace\\demo", branch=None):
     return entry
 
 
+def user(content, meta=False):
+    entry = {"type": "user", "message": {"role": "user", "content": content}}
+    if meta:
+        entry["isMeta"] = True
+    return entry
+
+
+def started(text):
+    return user([{"type": "tool_result", "tool_use_id": "t", "content": text}])
+
+
+def out_path(task_id):
+    """Claude Code'un mesajina ekledigi cikti yolu; kimlik dosya adinda tekrar eder."""
+    return "Output is being written to: C:/tmp/claude/p/s/tasks/%s.output" % task_id
+
+
+def bg_start(task_id="b1"):
+    return started("Command running in background with ID: %s. %s"
+                   % (task_id, out_path(task_id)))
+
+
+def notice(task_id="b1", status="completed"):
+    return {"type": "queue-operation", "operation": "enqueue",
+            "content": "<task-notification>\n<task-id>%s</task-id>\n"
+                       "<status>%s</status>\n</task-notification>" % (task_id, status)}
+
+
+def task_stop(task_id="b1"):
+    return {"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "name": "TaskStop", "input": {"task_id": task_id}}]}}
+
+
+IDLE_PROMPT = {"event": "Notification", "ntype": "idle_prompt",
+               "msg": "Claude is waiting for your input"}
+
+
+class BackgroundTests(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="nobet-test-")
+        os.environ["CLAUDE_HOME"] = self.home
+
+    def tearDown(self):
+        os.environ.pop("CLAUDE_HOME", None)
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def _background(self, entries):
+        path = os.path.join(self.home, "projects", "p", "s.jsonl")
+        write_jsonl(path, [assistant()] + entries)
+        return scan._parse_transcript(path)["background"]
+
+    def test_parse_startedAfterLastPrompt_countsAndIdlePromptRuns(self):
+        n = self._background([user("sorgu"), assistant(), bg_start()])
+        self.assertEqual(1, n)
+        state, label = scan.classify(120, IDLE_PROMPT, n)
+        self.assertEqual("running", state)
+        self.assertEqual("arka planda 1 is", label)
+
+    def test_parse_completionNotice_clearsAndIdlePromptWaits(self):
+        n = self._background([user("sorgu"), bg_start(), notice()])
+        self.assertEqual(0, n)
+        self.assertEqual("waiting", scan.classify(120, IDLE_PROMPT, n)[0])
+
+    def test_parse_attachmentCompletionNotice_alsoClears(self):
+        text = "<task-notification><task-id>b1</task-id><status>failed</status></task-notification>"
+        n = self._background([user("sorgu"), bg_start(),
+                              {"type": "attachment",
+                               "attachment": {"type": "queued_command", "prompt": text}}])
+        self.assertEqual(0, n)
+
+    def test_parse_runningStatusNotice_doesNotClear(self):
+        self.assertEqual(1, self._background(
+            [user("sorgu"), bg_start(), notice(status="running")]))
+
+    def test_parse_newPromptWhileRunning_keepsPending(self):
+        # Is surerken "ne durumdayiz?" diye sormak isi bitmis saydirmaz.
+        self.assertEqual(1, self._background([bg_start(), user("ne durumdayiz?")]))
+
+    def test_parse_realFormatsAfterPartialOutputAndAgentBlocks_counted(self):
+        n = self._background([
+            user("s"),
+            # Zaman asiminda mesaj kismi ciktinin ARKASINA eklenir.
+            started("satir 1\nsatir 2\n" + "x" * 500 + "\nCommand did not complete "
+                    "within its 120s timeout and was moved to the background "
+                    "(ID: bt1). " + out_path("bt1")),
+            # Kismi cikti satir sonu olmadan biterse mesaj ayni satira yapisir.
+            started("37 Command did not complete within its 90s timeout and was "
+                    "moved to the background (ID: bt3). " + out_path("bt3")),
+            # Kullanici mesaji gelince arka plana atilan komut.
+            started("Command was moved to the background (ID: bt2) so that a "
+                    "message that arrived while it was running could be handled. "
+                    + out_path("bt2")),
+            # Alt ajan cevabi text blok listesi olarak gelir.
+            user([{"type": "tool_result", "tool_use_id": "t", "content": [
+                {"type": "text", "text": "Async agent launched successfully. (internal)"
+                                         "\nagentId: a1b2c3"}]}]),
+        ])
+        self.assertEqual(4, n)
+
+    def test_parse_prefixedQuotesAnywhere_notCounted(self):
+        # Diff, dosya okumasi ve grep ciktisi: kalip satir basinda degil.
+        body = ('+    r"(?:Command running in background with ID: |moved"\n'
+                '47\t    return started("Command running in background with ID: %s."\n'
+                '144:_BG_AGENT_RE = re.compile(r"Async agent launched.*?agentId: x")\n')
+        self.assertEqual(0, self._background([user("s"), started(body)]))
+
+    def test_parse_quotedStartNearTopOfToolOutput_notCounted(self):
+        # Teshis betigi ciktisinin ilk satirinda alintilanan baslangic metni.
+        quoted = started('10:28:29 user | "content": "Command running in background '
+                         'with ID: b9. Output is being written to: x"')
+        self.assertEqual(0, self._background([user("s"), quoted]))
+
+    def test_parse_quotedNoticeInToolOutput_doesNotClear(self):
+        # Okunan dosya / log icinde gecen bildirim metni gercek kapanis degildir.
+        quoted = started("dosya: <task-notification><task-id>b1</task-id>"
+                         "<status>completed</status></task-notification>")
+        self.assertEqual(1, self._background([user("s"), bg_start(), quoted]))
+
+    def test_parse_taskStop_clears(self):
+        self.assertEqual(0, self._background([user("s"), bg_start(), task_stop()]))
+
+    def test_parse_movedToBackgroundAndWorkflowForms_counted(self):
+        n = self._background([
+            user("s"),
+            started("Command did not complete within its 60s timeout and was "
+                    "moved to the background (ID: x1). " + out_path("x1")),
+            started("Workflow launched in background. Task ID: wt9"),
+            started("Async agent launched successfully.\nagentId: ae32a9 (internal)"),
+        ])
+        self.assertEqual(3, n)
+
+    def test_parse_startTextDeepInsideToolOutput_notCounted(self):
+        body = "diff:" + "x" * 400 + ' "moved to the background (ID: x1). Output"'
+        n = self._background([user("s"), assistant(), started(body)])
+        self.assertEqual(0, n)
+        self.assertEqual("done", scan.classify(120, {"event": "Stop"}, n)[0])
+
+    def test_parse_otherTaskNoticeAndMetaRecords_keepPending(self):
+        n = self._background([
+            user("s"), bg_start("b1"),
+            user("<task-notification>\n<task-id>zz</task-id>\n"
+                 "<status>completed</status>\n</task-notification>"),
+            user([{"type": "text", "text": "meta"}], meta=True),
+        ])
+        self.assertEqual(1, n)
+
+    def test_classify_permissionWithBackground_staysPermission(self):
+        event = {"event": "Notification", "ntype": "permission_prompt",
+                 "msg": "Claude needs your permission to use Bash"}
+        self.assertEqual("permission", scan.classify(120, event, 2)[0])
+
+    def test_classify_stopWithBackground_running_otherwiseDone(self):
+        self.assertEqual("running", scan.classify(120, {"event": "Stop"}, 1)[0])
+        self.assertEqual("done", scan.classify(120, {"event": "Stop"}, 0)[0])
+
+    def test_classify_noEventWithBackground_runsUntilLimit(self):
+        self.assertEqual("running", scan.classify(3600, None, 1)[0])
+        past = scan.BACKGROUND_MAX_SECONDS + 1
+        self.assertEqual("idle", scan.classify(past, None, 1)[0])
+        self.assertEqual("waiting", scan.classify(past, IDLE_PROMPT, 1)[0])
+
+    def test_classify_twoArgumentCall_unchanged(self):
+        self.assertEqual(scan.classify(600, IDLE_PROMPT),
+                         scan.classify(600, IDLE_PROMPT, 0))
+        self.assertEqual(("waiting", "girdi bekliyor"), scan.classify(600, IDLE_PROMPT))
+
+    def test_scan_recordCarriesBackground(self):
+        path = os.path.join(self.home, "projects", "p", "sess-bg.jsonl")
+        write_jsonl(path, [assistant(), user("s"), bg_start()])
+        old = time.time() - 300
+        os.utime(path, (old, old))
+        row = scan.scan()[0]
+        self.assertEqual(1, row["background"])
+        self.assertEqual("running", row["state"])
+
+
 class ClassifyTests(unittest.TestCase):
     def test_classify_notificationWaitingForInput_returnsWaiting(self):
         event = {"event": "Notification", "msg": "Claude is waiting for your input"}

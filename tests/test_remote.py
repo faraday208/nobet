@@ -285,6 +285,11 @@ class SanitizeTests(unittest.TestCase):
         self.assertEqual("devbox", row["host"])
         self.assertEqual("abc", row["short"])
 
+    def test_sanitize_background_coercedToNonNegativeInt(self):
+        for raw, want in (("3", 3), (None, 0), (-1, 0)):
+            row = remote.sanitize({"sid": "a", "background": raw}, "h")
+            self.assertEqual(want, row["background"])
+
     def test_sanitize_unknownState_fallsBackToIdle(self):
         self.assertEqual("idle", remote.sanitize({"sid": "a", "state": "x"}, "h")["state"])
 

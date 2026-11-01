@@ -234,9 +234,12 @@ Sıra önemli — aksiyon gerektiren durum her zaman önce gelir:
 | `permission` / `waiting` | Son hook olayı `Notification` |
 | `restarted` | Son hook olayı `SessionEnd`, gerekçe `clear` / `resume` — oturum aynı terminalde devam ediyor |
 | `closed` | Son hook olayı `SessionEnd`, başka bir gerekçeyle (`exit`, `logout`, …) |
-| `running` | Transcript son 45 saniyede yazılmış |
+| `running` | Transcript son 45 saniyede yazılmış ya da başlatılan bir arka plan işinin bittiğine dair kayıt yok (transcript en çok 6 saattir sessizse) |
 | `done` | Son hook olayı `Stop` |
 | `idle` | Hiçbiri |
+
+Claude Code turu bitince "waiting for your input" bildirimi gönderir; arka plan
+işi sürüyorsa Nöbet bunu "seni bekliyor" saymaz. İzin isteği yine "izin bekliyor"dur.
 
 Kapanan oturum listenin en altında ve solgun tonda gösterilir. `SessionEnd`
 en iyi çabadır: terminal penceresi zorla kapatılırsa hook hiç çalışmaz ve o

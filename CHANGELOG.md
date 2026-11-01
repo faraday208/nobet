@@ -59,6 +59,8 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
   "eksik" (bazı olaylar kurulu) olarak ayrıldı; iki modda da aynı
 
 ### Düzeltildi
+- Arka plan işi bekleyen oturum artık "Seni bekliyor" yerine "Çalışıyor"
+  görünür ve satırda "1 arka plan işi" yazar
 - Windows'ta ikinci bir Nöbet sunucusu aynı porta sessizce bağlanabiliyordu
   (`SO_REUSEADDR`); artık "port kullanımda" hatası veriyor
 - Hook girdisi artık deponun klasör adından bağımsız tanınıyor (`--nobet-hook`

@@ -57,6 +57,8 @@ STRINGS = {
         "subagents_one": "alt ajan",
         "workflows": "workflow",
         "workflows_one": "workflow",
+        "bg_tasks": "arka plan işi",
+        "bg_tasks_one": "arka plan işi",
         # ---- serit, sekmeler, filtre ----
         "attn_title": "Seni bekleyenler",
         "tab_all": "Tümü",
@@ -243,6 +245,8 @@ STRINGS = {
         "subagents_one": "subagent",
         "workflows": "workflows",
         "workflows_one": "workflow",
+        "bg_tasks": "background tasks",
+        "bg_tasks_one": "background task",
         "attn_title": "Needs your attention",
         "tab_all": "All",
         "tab_attn": "Waiting",

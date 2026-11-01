@@ -163,6 +163,9 @@ def render_row(rec, context_window=CONTEXT_WINDOW, show_host=False, lang="tr"):
              '<span class="m-narrow m-proj">%s</span>' % esc(project_label(rec), 40),
              '<span class="m-narrow">%s</span>'
              % i18n.count(lang, rec["messages"], "messages")]
+    if rec.get("background"):
+        parts.append('<span class="m-bg">%s</span>'
+                     % i18n.count(lang, rec["background"], "bg_tasks"))
     if rec.get("subagents"):
         parts.append("<span>%s</span>" % i18n.count(lang, rec["subagents"], "subagents"))
     if rec.get("workflows"):

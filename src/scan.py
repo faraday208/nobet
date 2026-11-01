@@ -15,10 +15,17 @@ import collections
 import glob
 import json
 import os
+import re
 import time
 
 #: Bu pencerenin disindaki oturumlar "kapanmis" sayilir ve listelenmez.
 DEFAULT_WINDOW_HOURS = 12
+
+#: Arka plan isi bekleyen oturum bu sureden uzun sessizse is kayip sayilir.
+# Kapanis kaydi yazilmayan is oturumu sonsuza dek "calisiyor" gostermesin;
+# arka plan isi bitince Claude yeniden cagrilir ve transcript'e yazilir, yani
+# 6 saat sessizlik buyuk ihtimalle kayip istir.
+BACKGROUND_MAX_SECONDS = 6 * 3600
 
 #: Transcript'e bu sureden daha yeni yazildiysa oturum aktif calisiyor demektir.
 LIVE_SECONDS = 45
@@ -80,22 +87,28 @@ def read_events(path=None):
     return latest
 
 
-def classify(idle_seconds, event):
+def classify(idle_seconds, event, background=0):
     """Oturumun su anki durumu -> ``(state, aciklama)``.
 
     Sira onemli: once "beni bekliyor" (aksiyon gerektiren tek durum), sonra
     oturumun kapanip kapanmadigi, sonra canli calisma, sonra durmus/bosta.
+    ``background``: baslatilip kapanis kaydi gelmemis arka plan isi sayisi.
     """
     event = event or {}
     name = event.get("event")
     message = event.get("msg") or ""
+    bg_running = background > 0 and idle_seconds < BACKGROUND_MAX_SECONDS
 
     if name == "Notification":
         low = message.lower()
-        if "waiting for your input" in low:
-            return "waiting", "girdi bekliyor"
         if "permission" in low or "approve" in low:
             return "permission", "izin bekliyor"
+        idle_prompt = "waiting for your input" in low or event.get("ntype") == "idle_prompt"
+        if idle_prompt and bg_running:
+            # Claude Code tur bitince 60 sn sonra bunu arka plan isi surerken de yollar.
+            return "running", "arka planda %d is" % background
+        if "waiting for your input" in low:
+            return "waiting", "girdi bekliyor"
         return "waiting", message[:60] or "dikkat istiyor"
 
     if name == "SessionEnd":
@@ -115,10 +128,72 @@ def classify(idle_seconds, event):
     if idle_seconds < LIVE_SECONDS:
         return "running", "calisiyor"
 
+    if bg_running:
+        return "running", "arka planda %d is" % background
+
     if name == "Stop":
         return "done", "isini bitirdi"
 
     return "idle", "bosta"
+
+
+# Arka plan isi baslangici (tool_result metni) ve tamamlanma bildirimi bicimleri.
+# Arac ciktisinda alintilanan ayni metin (diff, dosya okumasi, grep, teshis
+# betigi) yeni is sayilmasin diye:
+# * Kabuk isi: mesaj kismi ciktinin arkasina, satir sonu olmadan da eklenebilir
+#   (gercek kayitlarda 594. karaktere kadar). Ayirt edici: kimlik hemen ardindan
+#   cikti dosyasinin adinda tekrar gecer ("... (ID: x). Output is being written
+#   to: ...\tasks\x.output"); gercek kayitlarin hepsinde var, alintilarda yok.
+# * Workflow ve alt ajan: Claude Code mesaji satir basinda verir; alintilar onekli.
+_BG_SHELL_RE = re.compile(
+    r"(?:Command running in background with ID: |moved to the background \(ID: )"
+    r"([A-Za-z0-9_-]+)[\s\S]{0,500}?\1\.output")
+_BG_WORKFLOW_RE = re.compile(
+    r"^[ \t]*Workflow launched in background\. Task ID: ([A-Za-z0-9_-]+)", re.M)
+_BG_AGENT_RE = re.compile(
+    r"^[ \t]*Async agent launched[^\n]*[\s\S]{0,600}?agentId: ([A-Za-z0-9_-]+)", re.M)
+_NOTIFICATION_RE = re.compile(r"<task-notification>.*?</task-notification>", re.S)
+_TASK_ID_RE = re.compile(r"<task-id>\s*([^<\s]+)\s*</task-id>")
+_STATUS_RE = re.compile(r"<status>\s*([^<\s]+)\s*</status>")
+
+
+def _flatten_text(value):
+    """Kaydin icindeki tum metinleri tek string'e birlestirir."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return "\n".join(_flatten_text(v) for v in value.values())
+    if isinstance(value, list):
+        return "\n".join(_flatten_text(v) for v in value)
+    return ""
+
+
+def _result_text(value):
+    """tool_result icerigi: duz metin ya da ``text`` bloklarinin listesi."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return "\n".join(b.get("text") or "" for b in value
+                         if isinstance(b, dict) and b.get("type") == "text")
+    return ""
+
+
+def _tool_result_texts(entry):
+    """Kayittaki her tool_result blogunun metni (bos liste: tool_result yok)."""
+    content = (entry.get("message") or {}).get("content")
+    if not isinstance(content, list):
+        return []
+    return [_result_text(b.get("content"))
+            for b in content
+            if isinstance(b, dict) and b.get("type") == "tool_result"]
+
+
+def _background_starts(text):
+    """Bir arac cevabinin baslattigi arka plan islerinin kimlikleri."""
+    if "background" not in text and "Async agent" not in text:
+        return []  # buyuk ciktilarda kaliplari hic calistirma
+    return (_BG_SHELL_RE.findall(text) + _BG_WORKFLOW_RE.findall(text)
+            + _BG_AGENT_RE.findall(text))
 
 
 def _parse_transcript(path):
@@ -133,7 +208,11 @@ def _parse_transcript(path):
         "tools": collections.Counter(),
         "last_tool": None,
         "tokens": 0,
+        "background": 0,
     }
+    # Baslatilip kapanis kaydi (bildirim / TaskStop) gelmemis arka plan isleri.
+    # Yeni istem sifirlamaz: kullanici is surerken "ne durumdayiz?" diye sorabilir.
+    pending = set()
 
     for line in _tail(path, TAIL_LINES):
         try:
@@ -142,6 +221,21 @@ def _parse_transcript(path):
             continue
 
         kind = entry.get("type")
+        if kind in ("user", "attachment", "queue-operation"):
+            results = _tool_result_texts(entry) if kind == "user" else []
+            if results:
+                # Arac cevabi: yalniz baslangic mesajina bakilir. Icinde alintilanmis
+                # bir bildirim (okunan dosya, log) isi bitmis saydirmaz.
+                for text in results:
+                    pending.update(_background_starts(text))
+            else:
+                text = _flatten_text(entry)
+                if "<task-notification>" in text:
+                    for block in _NOTIFICATION_RE.findall(text):
+                        done = _TASK_ID_RE.search(block)
+                        status = _STATUS_RE.search(block)
+                        if done and status and status.group(1) != "running":
+                            pending.discard(done.group(1))
         if kind == "ai-title":
             out["title"] = entry.get("aiTitle")
         elif kind == "last-prompt":
@@ -170,7 +264,11 @@ def _parse_transcript(path):
                         name = block.get("name")
                         out["tools"][name] += 1
                         out["last_tool"] = name
+                        if name == "TaskStop":
+                            args = block.get("input") or {}
+                            pending.discard(args.get("task_id") or args.get("shell_id"))
 
+    out["background"] = len(pending)
     return out
 
 
@@ -214,7 +312,7 @@ def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None):
         sid = os.path.basename(path)[:-6]
         idle_seconds = int(now - mtime)
         subagents, workflows = _count_children(path)
-        state, label = classify(idle_seconds, events.get(sid))
+        state, label = classify(idle_seconds, events.get(sid), parsed["background"])
 
         rec = dict(parsed)
         rec["tools"] = dict(parsed["tools"].most_common(6))
