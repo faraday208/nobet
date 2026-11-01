@@ -83,7 +83,7 @@ def write_dashboard(out, snapshot=False, hours=scanner.DEFAULT_WINDOW_HOURS,
         os.makedirs(directory, exist_ok=True)
     with open(out, "w", encoding="utf-8") as fh:
         fh.write(markup)
-    return len(rows)
+    return len(rows), statuses
 
 
 def build_parser(lang=None):
@@ -145,6 +145,41 @@ def print_uninstall(lang, result, host=None):
     _fields(pairs)
 
 
+def install_command(host=None):
+    """Hook'u kuracak komut; yerelde ``--host`` yok."""
+    return "python -m src install" + (" --host %s" % host if host else "")
+
+
+def _state_text(lang, info, host=None):
+    """Kurulum durumu: tamam / kurulu degil / eksik, gerekiyorsa duzeltme komutuyla."""
+    installed = info["installed"]
+    missing = info.get("missing")
+    if missing is None:  # savunma: alan yoksa kurulu olaylardan hesapla
+        missing = [e for e in installer.MANAGED_EVENTS if e not in installed]
+    if not missing:
+        return i18n.text(lang, "cli_state_ok")
+    if installed:
+        state = i18n.text(lang, "cli_state_partial", events=", ".join(missing))
+    else:
+        state = i18n.text(lang, "cli_state_none")
+    fix = i18n.text(lang, "cli_state_fix", command=install_command(host))
+    return "%s · %s" % (state, fix)
+
+
+def warn_hook_gap(lang, statuses):
+    """Hook'u eksik makineler icin stderr'e uyari; bekleyen oturumlar gorunmez."""
+    gaps = [s for s in statuses if s.get("ok") and not s.get("hook")]
+    if not gaps:
+        return
+    print(i18n.text(lang, "cli_hook_warn",
+                    machines=", ".join(str(s.get("label") or s.get("alias")) for s in gaps)),
+          file=sys.stderr)
+    for status in gaps:
+        alias = status.get("alias")
+        print("  " + install_command(None if status.get("local") or alias == registry.LOCAL
+                                     else alias), file=sys.stderr)
+
+
 def print_status(lang, info, host=None):
     pairs = []
     if host:
@@ -158,6 +193,7 @@ def print_status(lang, info, host=None):
          ", ".join(installed) if installed else i18n.text(lang, "cli_none")),
         (i18n.text(lang, "cli_f_log"),
          "%s %s" % (info["events_file"], i18n.text(lang, log_state))),
+        (i18n.text(lang, "cli_f_state"), _state_text(lang, info, host)),
     ]
     _fields(pairs)
 
@@ -213,9 +249,14 @@ def main(argv=None):
     if args.watch:
         print(i18n.text(lang, "cli_watching"))
         fleet = remote.Fleet()  # erisilemeyen makinenin geri cekilmesi dongu boyunca surer
+        warned = False
         try:
             while True:
-                count = write_dashboard(args.out, args.snapshot, args.hours, fleet, lang)
+                count, statuses = write_dashboard(args.out, args.snapshot, args.hours,
+                                                  fleet, lang)
+                if not warned:  # uyari yalniz ilk taramadan sonra, bir kez
+                    warned = True
+                    warn_hook_gap(lang, statuses)
                 sys.stdout.write("\r%s " % i18n.text(
                     lang, "cli_watch_tick", time=time.strftime("%H:%M:%S"),
                     sessions=i18n.count(lang, count, "sessions")))
@@ -225,7 +266,8 @@ def main(argv=None):
             print("\n" + i18n.text(lang, "cli_stopped"))
         return 0
 
-    count = write_dashboard(args.out, args.snapshot, args.hours, lang=lang)
+    count, statuses = write_dashboard(args.out, args.snapshot, args.hours, lang=lang)
     print(i18n.text(lang, "cli_wrote", sessions=i18n.count(lang, count, "sessions"),
                     path=args.out))
+    warn_hook_gap(lang, statuses)
     return 0

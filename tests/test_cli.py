@@ -29,7 +29,8 @@ class CliTests(unittest.TestCase):
 
     def _main(self, *argv):
         buffer = io.StringIO()
-        with contextlib.redirect_stdout(buffer):
+        # Hook uyarisi stderr'e gider; test ciktisina sizmasin.
+        with contextlib.redirect_stdout(buffer), contextlib.redirect_stderr(io.StringIO()):
             code = cli.main(list(argv))
         return code, buffer.getvalue()
 
@@ -126,6 +127,88 @@ class CliTests(unittest.TestCase):
             columns = {line.index(": ") for line in output.splitlines() if line}
             self.assertEqual(1, len(columns), output)
 
+    def _status(self, lang, installed):
+        info = {"settings": "/s.json", "installed": list(installed),
+                "events_file": "/e.jsonl", "events_exists": False}
+        with mock.patch.object(install, "status", return_value=info):
+            return self._main("status", "--lang=" + lang)[1]
+
+    def test_status_none_showsNotInstalledWithCommand(self):
+        self.assertIn("Durum", self._status("tr", []))
+        self.assertIn("kurulu değil · kurmak için: python -m src install\n",
+                      self._status("tr", []))
+        self.assertIn("not installed · to install: python -m src install\n",
+                      self._status("en", []))
+
+    def test_status_partial_listsMissingEvents(self):
+        events = list(install.MANAGED_EVENTS)
+        for lang, word in (("tr", "eksik ("), ("en", "incomplete (")):
+            output = self._status(lang, events[:-1])
+            self.assertIn(word + events[-1] + ")", output)
+            self.assertIn("python -m src install", output)
+
+    def test_status_complete_showsOkWithoutCommand(self):
+        output = self._status("tr", install.MANAGED_EVENTS)
+        self.assertIn("Durum", output)
+        self.assertIn(": tamam\n", output)
+        self.assertNotIn("kurmak için", output)
+        self.assertIn(": complete\n", self._status("en", install.MANAGED_EVENTS))
+
+    def test_status_labelsAreAlignedInEveryState(self):
+        events = list(install.MANAGED_EVENTS)
+        for installed in ([], events[:-1], events):
+            for lang in ("tr", "en"):
+                output = self._status(lang, installed)
+                columns = {line.index(": ") for line in output.splitlines() if line}
+                self.assertEqual(1, len(columns), output)
+
+    def _dash_stderr(self, statuses, *argv):
+        err = io.StringIO()
+        fleet = mock.Mock()
+        fleet.scan.return_value = ([], statuses)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
+                mock.patch.object(cli.remote, "Fleet", return_value=fleet):
+            cli.main(list(argv) + ["--out=" + self.out])
+        return err.getvalue()
+
+    def test_dash_hookMissing_warnsOnStderrWithCommands(self):
+        statuses = [
+            {"alias": "local", "label": "PC", "local": True, "ok": True, "hook": False},
+            {"alias": "devbox", "label": "devbox", "ok": True, "hook": False},
+            {"alias": "tam", "label": "tam", "ok": True, "hook": True},
+            {"alias": "kapali", "label": "kapali", "ok": False},
+        ]
+        err = self._dash_stderr(statuses)
+        self.assertIn("Uyarı: PC, devbox için hook eksik", err)
+        self.assertIn("\n  python -m src install\n", err)
+        self.assertIn("\n  python -m src install --host devbox\n", err)
+        self.assertNotIn("tam", err)
+        self.assertNotIn("kapali", err)
+
+    def test_dash_hookMissing_englishWarning(self):
+        statuses = [{"alias": "local", "label": "PC", "local": True, "ok": True,
+                     "hook": False}]
+        self.assertIn("Warning: hook missing on PC", self._dash_stderr(statuses, "--lang=en"))
+
+    def test_dash_hookComplete_noWarning(self):
+        statuses = [{"alias": "local", "label": "PC", "local": True, "ok": True,
+                     "hook": True}]
+        self.assertEqual("", self._dash_stderr(statuses))
+
+    def test_watch_warnsOnlyOnce(self):
+        statuses = [{"alias": "local", "label": "PC", "local": True, "ok": True,
+                     "hook": False}]
+        err = io.StringIO()
+        fleet = mock.Mock()
+        fleet.scan.return_value = ([], statuses)
+        ticks = [None, None, KeyboardInterrupt]
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err), \
+                mock.patch.object(cli.remote, "Fleet", return_value=fleet), \
+                mock.patch.object(cli.time, "sleep", side_effect=ticks):
+            cli.main(["--watch", "--out=" + self.out])
+        self.assertEqual(3, fleet.scan.call_count)
+        self.assertEqual(1, err.getvalue().count("Uyarı:"))
+
     def test_dash_langEn_countsInEnglish(self):
         _, output = self._main("--lang=en", "--out=" + self.out)
         self.assertIn("0 sessions -> ", output)
@@ -217,6 +300,15 @@ class RemoteCliTests(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertIn("devbox (devbox)", output)
         self.assertIn("yok", output)
+
+    def test_statusHost_missingEvents_showsHostInstallCommand(self):
+        info = {"hostname": "devbox", "settings": "/s.json", "installed": ["Stop"],
+                "missing": ["Notification"], "complete": False,
+                "events_file": "/e.jsonl", "events_exists": False}
+        with mock.patch.object(remote, "hook_status", return_value=info):
+            _, output = self._main("status", "--host", "devbox", "--lang=en")
+        self.assertIn("incomplete (Notification)", output)
+        self.assertIn("to install: python -m src install --host devbox", output)
 
     def test_host_unreachable_returnsErrorCode(self):
         error = remote.ConnectError("Could not resolve hostname yok-boyle")
