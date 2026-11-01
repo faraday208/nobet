@@ -17,8 +17,9 @@ oturumlarını sarmalamaz, **token harcamaz**.
 | `~/.claude/projects/*/*.jsonl` | Başlık, son görev, çalışma dizini, dal, mod, tool dağılımı, bağlam yükü |
 | `~/.claude/session-events.jsonl` | Anlık durum — izin bekliyor mu, durdu mu, kapandı mı (hook yazar) |
 
-Transcript'ler kendiliğinden oluşur; hook yalnızca "seni bekliyor" durumunu
-görünür kılmak için gerekir ve kurulumu isteğe bağlıdır.
+Transcript'ler kendiliğinden oluşur; hook ise anlık durumları (izin bekliyor,
+seni bekliyor, bitirdi, kapandı…) görünür kılar ve kurulumu isteğe bağlıdır.
+Ayrıntı: [Hook](#-hook).
 
 ## 🚀 Quick Start
 
@@ -76,6 +77,62 @@ Sistem dili Türkçe değilse varsayılan İngilizcedir. Komut satırı çıktı
 (`install`, `status`, `uninstall`, `serve`) ve `--help` de aynı kuralla seçilen
 dilde yazılır. Çıktı bir dosyaya ya da pipe'a yönlendirildiğinde UTF-8 kodlanır.
 
+## 🪝 Hook
+
+Hook, Claude Code'un olaylarını `~/.claude/session-events.jsonl` dosyasına tek
+satır olarak yazar. Pano anlık durumları buradan okur. Hook yoksa pano yalnızca
+"çalışıyor" ve "boşta" der.
+
+| Panodaki durum | Hangi olaydan |
+|---|---|
+| izin bekliyor, seni bekliyor | `Notification` |
+| bitirdi | `Stop` |
+| kapandı, yeniden başladı | `SessionEnd` |
+| bağlam budanıyor | `PreCompact` |
+| (ayrı durum yok) | `SessionStart` — oturum başlangıcı günlüğe yazılır, sınıflandırmada kullanılmaz |
+
+`Stop`'tan sonra transcript son 45 saniye içinde yazıldıysa oturum hâlâ
+"çalışıyor" görünür; "bitirdi" bu süre dolunca çıkar.
+
+### Kurulum
+
+- **Pano (sunucu modu):** hook eksik makine için çıkan uyarı kutusunda **Hook kur**
+  butonu (iki adımlı onay). Uzak makineler için de aynı kutu.
+- **Dosya modu:** uyarı kutusu buton yerine kurulum komutunu gösterir.
+- **Komut satırı:** `python -m src install`; uzak makinede
+  `python -m src install --host <takma ad>`.
+
+### Pano eksiği nasıl söyler
+
+- Uyarı kutusu: "Hook eksik: bekleyen oturumlar görünmeyebilir".
+- Özet satırı, bekleyen yokken "Seni bekleyen yok" yerine "Bekleyen görünmüyor
+  (hook eksik)" der.
+- Makineler tablosunda Hook hücresi: "kurulu", "hook yok" (hiçbiri kurulu değil)
+  ya da "eksik" (bazı olaylar kurulu).
+- "eksik", Nöbet güncellenip yeni bir olay eklendiğinde çıkar; hook yeniden
+  kurulmalı.
+
+### Ne zaman etkili olur
+
+Açık oturumlar hook'u bir sonraki açılışta görür; `/hooks` menüsünü bir kez
+açmak da yeter. Yeni açılan oturumlar doğrudan kullanır.
+
+### Kurulum ne yapar
+
+- Her çalışmada `settings.json`'ın zaman damgalı yedeği alınır.
+- Yalnızca `--nobet-hook` etiketli kendi girdileri eklenir ya da kaldırılır;
+  etiketsiz eski kurulumlar tanınır ve yükseltilir.
+- Girdiler `async` çalışır, oturumu bekletmez.
+- Windows'ta `powershell -ExecutionPolicy Bypass` ile **repodaki**
+  `hooks/session-log.ps1` çalışır. Repo taşınır ya da silinirse hook çalışmaz;
+  `install`'ı yeniden çalıştır.
+- Uzak makinede script `~/.local/share/nobet/` (tanımlıysa
+  `$XDG_DATA_HOME/nobet/`, Windows'ta `%LOCALAPPDATA%\nobet\`) altına kopyalanır.
+
+`python -m src status` hook'un durumunu **Durum** satırında gösterir (tamam /
+kurulu değil / eksik) ve eksikse kurulum komutunu söyler.
+`python -m src uninstall` yalnızca kendi girdilerini kaldırır.
+
 ## 🖧 Uzak makineler
 
 Oturumların bir kısmı başka makinelerde (SSH ile bağlanılan bir geliştirme
@@ -85,14 +142,13 @@ makine etiketiyle görünür.
 1. `bin\nobet.cmd` (ya da `python -m src serve --open`) ile panoyu aç.
 2. **+ PC ekle** → `~/.ssh/config` içindeki takma adı yaz (liste önerir) →
    **Dene** bağlantıyı, Python sürümünü ve oturum sayısını gösterir → **Ekle**.
-3. Uzak makinede "izin bekliyor / seni bekliyor" durumunu da görmek için
-   tablonun altındaki **Makineler** bölümünde **Hook kur** butonu (iki adımlı
-   onay). Uzak `settings.json` önce zaman damgalı olarak yedeklenir.
+3. Uzak makinede anlık durumları da görmek için hook'u kur — bkz.
+   [Hook](#-hook).
 
 Nasıl çalışır:
 
-- **Uzak makineye kurulum yok.** Tarama kodu her döngüde `ssh <takma ad> python3 -`
-  ile stdin'den gönderilir; geriye yalnızca küçük bir JSON döner, ham transcript
+- **Tarama için uzak makineye kurulum gerekmez** (hook ayrı bir adımdır).
+  Tarama kodu her döngüde `ssh <takma ad> python3 -` ile stdin'den gönderilir; geriye yalnızca küçük bir JSON döner, ham transcript
   kablodan geçmez. Uzakta yalnızca Python 3 gerekir; `python3` / `python`
   ekleme sırasında kendiliğinden bulunur.
 - **Kimlik bilgisi saklanmaz.** Kullanıcı, anahtar ve adres `~/.ssh/config`'te
@@ -104,7 +160,9 @@ Nasıl çalışır:
   "bakamadım" karışmasın diye eski satırları gösterilmez.
 - **Uzak hook** PowerShell gerektirmez: `hooks/session-log.py` uzak makinenin
   senkronize edilmeyen veri dizinine (`~/.local/share/nobet/`,
-  Windows'ta `%LOCALAPPDATA%\nobet\`) yazılır.
+  Windows'ta `%LOCALAPPDATA%\nobet\`) kopyalanır; olay günlüğü her iki
+  durumda uzaktaki `~/.claude/session-events.jsonl` dosyasıdır. Kurulum için
+  bkz. [Hook](#-hook).
 
 ### Sunucunun güvenliği
 
@@ -132,9 +190,9 @@ Sunucu senin SSH anahtarlarınla uzak komut tetiklediği için:
 | `python -m src --hours=24` | Tarama penceresini genişletir (varsayılan 12 saat) |
 | `python -m src --lang en` | Pano ve komut çıktılarının dili (`tr` / `en`); `serve` için çerez ve tarayıcı dili yoksa varsayılan |
 | `python -m src serve` | Yerel sunucu: pano + "PC ekle" + masaüstü bildirimi (`--port`, `--open`, `--verbose`) |
-| `python -m src install` | Hook'u `settings.json`'a kurar |
+| `python -m src install` | Hook'u `settings.json`'a kurar — bkz. [Hook](#-hook) |
 | `python -m src uninstall` | Yalnızca kendi kurduğu girdileri kaldırır |
-| `python -m src status` | Kurulum durumunu gösterir |
+| `python -m src status` | Kurulum durumunu gösterir (**Durum** satırı: tamam / kurulu değil / eksik) — bkz. [Hook](#-hook) |
 | `python -m src install --host devbox` | Aynısı, uzak makinede (`uninstall` / `status` için de geçerli) |
 
 Dosya modu (`python -m src`, `--watch`) da eklenen uzak makineleri tarar;

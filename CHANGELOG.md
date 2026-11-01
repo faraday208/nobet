@@ -39,11 +39,24 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 - `PreCompact` olayı artık Nöbet hook'unca kurulur; hook kaydına `trigger`
   alanı (`manual` / `auto`) yazılır. Olaylardan biri eksik olan eski kurulum
   "kurulu" sayılmaz; panoda "Hook kur" butonu yeniden görünür
+- Hook eksikse pano uyarı kutusu gösterir ("Hook eksik: bekleyen oturumlar
+  görünmeyebilir"): hangi makinede hiç kurulu değil, hangisinde eksik olay var.
+  Sunucu modunda kutuda **Hook kur** butonu, dosya modunda kurulum komutu çıkar
+- Dürüst özet: hook eksikken bekleyen yoksa "Seni bekleyen yok" yerine
+  "Bekleyen görünmüyor (hook eksik)" yazar ve uyarı kutusuna bağlanır
+- `status` çıktısına **Durum** satırı (tamam / kurulu değil / eksik) ve eksikse
+  kurulum komutu; `dash` ve `--watch` hook eksik makine bulursa stderr'e uyarı
+  yazar
+- README'ye Hook bölümü: hangi olay hangi durumu verir, kurulum, uyarılar,
+  kurulum ne yapar
 
 ### Değişti
 - Paket klasörü `nobet/` → `src/`; komutlar artık `python -m src`
 - `bin/nobet.cmd` yerel sunucuyu başlatıp panoyu tarayıcıda açıyor
 - Dosya modu (`python -m src`, `--watch`) da kayıtlı uzak makineleri tarıyor
+- Üst çubuktaki yerel **Hook kur** butonu uyarı kutusuna taşındı
+- Makineler tablosunda Hook hücresi "hook yok" (hiçbiri kurulu değil) ve
+  "eksik" (bazı olaylar kurulu) olarak ayrıldı; iki modda da aynı
 
 ### Düzeltildi
 - Windows'ta ikinci bir Nöbet sunucusu aynı porta sessizce bağlanabiliyordu
