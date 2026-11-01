@@ -243,6 +243,7 @@ def _parse_transcript(path):
         "last_tool": None,
         "tokens": 0,
         "background": 0,
+        "entrypoint": None,
     }
     # Baslatilip kapanis kaydi (bildirim / TaskStop) gelmemis arka plan isleri.
     # Yeni istem sifirlamaz: kullanici is surerken "ne durumdayiz?" diye sorabilir.
@@ -256,6 +257,11 @@ def _parse_transcript(path):
             entry = json.loads(line)
         except ValueError:
             continue
+
+        if out["entrypoint"] is None:
+            ep = entry.get("entrypoint")
+            if isinstance(ep, str) and ep:
+                out["entrypoint"] = ep[:40]
 
         kind = entry.get("type")
         if kind in ("user", "attachment", "queue-operation"):
@@ -321,6 +327,15 @@ def _parse_transcript(path):
     out["background"] = len(pending)
     out["_bg"] = [dict(v, id=k) for k, v in pending.items()]
     return out
+
+
+def origin_of(entrypoint):
+    """Oturumun kaynagi: ``sdk`` ile baslayan giris noktasi (Agent SDK,
+    ``claude -p``) etkilesime kapali ``"auto"``; gerisi (cli, VS Code,
+    masaustu, alan yok) ``"user"``."""
+    if isinstance(entrypoint, str) and entrypoint.startswith("sdk"):
+        return "auto"
+    return "user"
 
 
 def _count_children(transcript_path):
@@ -402,6 +417,7 @@ def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None):
             workflows=workflows,
             state=state,
             state_label=label,
+            origin=origin_of(parsed["entrypoint"]),
         )
         rows.append(rec)
 

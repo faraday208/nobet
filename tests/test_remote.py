@@ -290,6 +290,12 @@ class SanitizeTests(unittest.TestCase):
             row = remote.sanitize({"sid": "a", "background": raw}, "h")
             self.assertEqual(want, row["background"])
 
+    def test_sanitize_origin_computedFromEntrypoint(self):
+        row = remote.sanitize({"sid": "a", "origin": "user", "entrypoint": "sdk-py"}, "h")
+        self.assertEqual(("sdk-py", "auto"), (row["entrypoint"], row["origin"]))
+        row = remote.sanitize({"sid": "a", "origin": "auto"}, "h")
+        self.assertEqual("user", row["origin"])
+
     def test_sanitize_longFields_forced(self):
         row = remote.sanitize({"sid": "a", "bg_long": "2", "bg_long_age": -4,
                                "bg_long_started": None, "bg_long_desc": "d" * 900,

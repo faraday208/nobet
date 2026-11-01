@@ -324,7 +324,7 @@ _INT_FIELDS = ("messages", "tokens", "idle_seconds", "subagents", "workflows",
                "background", "bg_long", "bg_long_age", "bg_long_started")
 _TEXT_FIELDS = ("sid", "short", "project", "cwd", "title", "last_prompt",
                 "branch", "mode", "last_tool", "state_label", "bg_long_desc",
-                "bg_long_id")
+                "bg_long_id", "entrypoint")
 
 
 #: Uzaktan gelen tamsayilarin ust siniri. Epoch olarak 2286 yili; Windows'ta
@@ -358,6 +358,7 @@ def sanitize(row, host):
     tools = row.get("tools") if isinstance(row.get("tools"), dict) else {}
     out["tools"] = {str(name)[:40]: _to_int(count)
                     for name, count in list(tools.items())[:6]}
+    out["origin"] = scan.origin_of(out["entrypoint"])  # uzaktan gelene guvenilmez
     out["host"] = host
     return out
 

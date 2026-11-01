@@ -189,6 +189,8 @@ def render_row(rec, context_window=CONTEXT_WINDOW, show_host=False, lang="tr"):
         parts.append("<span>%s</span>" % i18n.count(lang, rec["subagents"], "subagents"))
     if rec.get("workflows"):
         parts.append("<span>%s</span>" % i18n.count(lang, rec["workflows"], "workflows"))
+    if rec.get("origin") == "auto" and rec.get("entrypoint"):
+        parts.append('<span class="m-origin">%s</span>' % esc(rec["entrypoint"]))
     if rec.get("branch"):
         parts.append("<span>%s</span>" % esc(rec["branch"]))
     if rec.get("mode"):
@@ -409,7 +411,14 @@ def render_toolbar(rows, statuses, server, lang="tr"):
             % (_t(lang, "filter_label"), tabs, notes, select))
 
 
-def render_table(rows, show_host, window_hours, lang="tr"):
+def split_rows(rows):
+    """Kayitlari ``(user_rows, auto_rows)`` diye ayirir; alani olmayan eski kayit user."""
+    user = [r for r in rows if r.get("origin") != "auto"]
+    auto = [r for r in rows if r.get("origin") == "auto"]
+    return user, auto
+
+
+def render_table(rows, show_host, window_hours, lang="tr", auto=False):
     if not rows:
         key = "empty_title_one" if window_hours == 1 else "empty_title"
         return ('<div class="empty"><p class="empty-title">%s</p><p>%s</p></div>'
@@ -423,10 +432,26 @@ def render_table(rows, show_host, window_hours, lang="tr"):
                _t(lang, "col_context"), _t(lang, "col_messages")))
     body = "".join("\n" + render_row(r, show_host=show_host, lang=lang).rstrip()
                    for r in rows)
+    if auto:
+        # Otomatik bolum: ayni sutunlar, ama yinelenen id ve sure filtresi notu yok.
+        return ('<table class="sessions sessions-auto"><thead>%s</thead>'
+                '<tbody>%s\n</tbody></table>' % (head, body))
     return ('<table class="sessions" id="sessions"><thead>%s</thead>'
             '<tbody>%s\n</tbody></table>'
             '<p class="empty filter-empty" id="filter-empty" hidden>%s</p>'
             % (head, body, _t(lang, "filter_empty")))
+
+
+def render_auto(auto_rows, show_host, lang="tr", open_=False):
+    """Etkilesime kapali (Agent SDK / ``claude -p``) oturumlar icin kapali bolum."""
+    if not auto_rows:
+        return ""
+    table = render_table(auto_rows, show_host, 0, lang, auto=True)
+    return ('<details class="auto" id="otomatik"%s><summary>%s<i>%d</i>'
+            '<span class="auto-hint">%s</span></summary>'
+            '<div class="table-wrap">%s</div></details>'
+            % (" open" if open_ else "", _t(lang, "auto_title"), len(auto_rows),
+               _t(lang, "auto_hint"), table))
 
 
 def _button(action, alias, text, confirm, cls="btn btn-small"):
@@ -448,7 +473,7 @@ def _remote_error(status, lang):
     return status.get("error") or ""
 
 
-def render_host(status, server=False, lang="tr"):
+def render_host(status, server=False, lang="tr", rows=None):
     """Makineler tablosunda tek satir."""
     alias = status.get("alias") or ""
     name = esc(status.get("label") or alias)
@@ -464,6 +489,12 @@ def render_host(status, server=False, lang="tr"):
                 conn += " · " + format_ms(status["ms"], lang)
         conn_cls = "is-ok"
         count = "%d" % status.get("count", 0)
+        if rows is not None:
+            mine = [r for r in rows if r.get("host") == status.get("label")]
+            n_auto = sum(1 for r in mine if r.get("origin") == "auto")
+            if n_auto:
+                count = "%d · %s" % (len(mine) - n_auto, i18n.text(
+                    lang, "h_sessions_auto", count=n_auto))
         if status.get("hook"):
             hook = i18n.text(lang, "h_hook_installed")
         else:
@@ -500,7 +531,7 @@ def render_host(status, server=False, lang="tr"):
     return "<tr>%s</tr>" % "".join(cells)
 
 
-def render_hosts(statuses, server=False, lang="tr"):
+def render_hosts(statuses, server=False, lang="tr", rows=None):
     """Makineler bolumu: birden fazla makine, hata ya da sunucu modunda gorunur."""
     statuses = statuses or []
     wanted = server or len(statuses) > 1 or any(not s.get("ok") for s in statuses)
@@ -514,7 +545,7 @@ def render_hosts(statuses, server=False, lang="tr"):
                    _t(lang, "h_hook"), "<th></th>" if server else ""))
         table = ('<div class="table-wrap"><table class="hosts-table"><thead>%s</thead>'
                  '<tbody>%s</tbody></table></div>'
-                 % (head, "".join("\n" + render_host(s, server, lang) for s in statuses)))
+                 % (head, "".join("\n" + render_host(s, server, lang, rows) for s in statuses)))
     note = ('<p class="host-note" id="host-note" role="status" aria-live="polite"></p>'
             if server else "")
     return ('<section class="machines" id="makineler" aria-labelledby="machines-title">'
@@ -564,6 +595,8 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
     stamp = time.localtime(now) if now else time.localtime()
     server = None if snapshot else server
     show_host = bool(hosts) and len(hosts) > 1
+    all_rows = rows
+    rows, auto_rows = split_rows(all_rows)
     attention = _group_counts(rows)["attn"]
 
     if server:
@@ -604,7 +637,8 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
         "ATTENTION": render_attention(rows, lang),
         "TOOLBAR": render_toolbar(rows, hosts, bool(server), lang),
         "SESSIONS": render_table(rows, show_host, window_hours, lang),
-        "HOSTS": render_hosts(hosts, bool(server), lang),
+        "AUTO": render_auto(auto_rows, show_host, lang, open_=not server),
+        "HOSTS": render_hosts(hosts, bool(server), lang, all_rows),
         "DIALOG": (fill(load_template("hosts.html"), {
             "ADD_TITLE": _t(lang, "add_title"), "ADD_ALIAS": _t(lang, "add_alias"),
             "ADD_HELP": _t(lang, "add_help"), "BTN_CLOSE": _t(lang, "btn_close"),

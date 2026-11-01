@@ -10,6 +10,7 @@ import shutil
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 from src import scan
 
@@ -205,6 +206,41 @@ class BackgroundTests(unittest.TestCase):
         row = scan.scan()[0]
         self.assertEqual(1, row["background"])
         self.assertEqual("running", row["state"])
+
+
+class OriginTests(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        patcher = unittest.mock.patch.dict(os.environ, {"CLAUDE_HOME": self.home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_originOf_mapsEntrypoints(self):
+        for value, want in (("cli", "user"), (None, "user"), ("claude-vscode", "user"),
+                            ("sdk-py", "auto"), ("sdk-cli", "auto"), ("sdk-ts", "auto"),
+                            (5, "user")):
+            self.assertEqual(want, scan.origin_of(value), value)
+
+    def test_parse_entrypoint_firstNonEmptyWins_andClipped(self):
+        path = os.path.join(self.home, "projects", "p", "e.jsonl")
+        write_jsonl(path, [{"type": "user", "entrypoint": ""},
+                           dict(assistant(), entrypoint="x" * 80),
+                           dict(assistant(), entrypoint="cli")])
+        self.assertEqual("x" * 40, scan._parse_transcript(path)["entrypoint"])
+
+    def test_parse_noEntrypoint_isNone(self):
+        path = os.path.join(self.home, "projects", "p", "n.jsonl")
+        write_jsonl(path, [assistant()])
+        self.assertIsNone(scan._parse_transcript(path)["entrypoint"])
+
+    def test_scan_recordCarriesEntrypointAndOrigin(self):
+        write_jsonl(os.path.join(self.home, "projects", "p", "a.jsonl"),
+                    [dict(assistant(), entrypoint="sdk-py")])
+        write_jsonl(os.path.join(self.home, "projects", "p", "b.jsonl"),
+                    [dict(assistant(), entrypoint="cli")])
+        got = {r["sid"]: (r["entrypoint"], r["origin"]) for r in scan.scan()}
+        self.assertEqual({"a": ("sdk-py", "auto"), "b": ("cli", "user")}, got)
 
 
 def stamped(entry, iso_time):

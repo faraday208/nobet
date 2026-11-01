@@ -250,6 +250,16 @@ Kapanan oturum listenin en altında ve solgun tonda gösterilir. `SessionEnd`
 en iyi çabadır: terminal penceresi zorla kapatılırsa hook hiç çalışmaz ve o
 oturum eskisi gibi `idle` görünür.
 
+### Otomatik oturumlar
+
+Transcript kayıtlarındaki `entrypoint` alanı `sdk` ile başlayan oturumlar (Agent
+SDK, `claude -p`; ör. `security-guidance` eklentisinin her commit sonrası açtığı
+güvenlik incelemeleri) etkileşime kapalıdır. Bunlar ana listede, özet sayılarında,
+bekleyenler şeridinde, bildirimlerde ve uzun iş notlarında yer almaz; tablonun
+altındaki kapalı "Otomatik oturumlar" bölümünde durur (dosya ve snapshot modunda
+açık gelir). Makineler tablosunda oturum sayısının yanında `+N otomatik` yazar.
+`entrypoint` alanı yoksa oturum etkileşimli sayılır.
+
 ### Neden `PreToolUse` hook'u yok
 
 Her tool çağrısında process başlatmak beş paralel oturumda fark edilir gecikme

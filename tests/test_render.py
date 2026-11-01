@@ -653,6 +653,80 @@ class NotifyRenderTests(unittest.TestCase):
         self.assertIn("nobet-notified", script)
 
 
+class AutoSessionTests(unittest.TestCase):
+    HOSTS = [{"alias": "local", "label": "pc1", "ok": True, "local": True, "count": 17,
+              "hook": True},
+             {"alias": "x", "label": "pc2", "ok": True, "count": 1, "hook": True}]
+
+    def rows(self):
+        return [record(sid="user1", short="user1", host="pc1", origin="user",
+                       entrypoint="cli", state="waiting", tokens=1000),
+                record(sid="auto1", short="auto1", host="pc1", origin="auto",
+                       entrypoint="sdk-py", state="waiting", tokens=7000,
+                       title="Otomatik baslik", bg_long=1, bg_long_age=9999,
+                       background=1, subagents=3)]
+
+    def test_autoRow_excludedFromUserSurfaces(self):
+        page = render.render(self.rows(), server={"token": "t"})
+        self.assertEqual(1, page.count('id="sessions"'))
+        main = page.split('id="sessions"')[1].split('id="otomatik"')[0]
+        self.assertIn("user1", main)
+        self.assertNotIn("auto1", main)
+        self.assertEqual(1, page.count('class="attn-row"'))
+        self.assertIn("<title>(1) Nöbet</title>", page)
+        summary = re.search(r'<p class="summary">.*?</p>', page).group(0)
+        self.assertIn("<b>1</b> seni bekliyor", summary)
+        self.assertIn("<b>1K</b>", summary)
+        self.assertNotIn("<b>3</b>", summary)
+        self.assertNotIn('class="long"', page)
+        self.assertNotIn("Otomatik baslik</strong></td>", main)
+        self.assertRegex(page, r'data-filter="all"[^>]*>Tümü<i>1</i>')
+        self.assertIn('id="otomatik"', page)
+        self.assertIn("auto1", page.split('id="otomatik"')[1])
+
+    def test_noAuto_noSection(self):
+        page = render.render([self.rows()[0]])
+        self.assertNotIn('id="otomatik"', page)
+        self.assertNotIn('class="auto"', page)
+
+    def test_openState_byMode(self):
+        rows = self.rows()
+        self.assertNotRegex(render.render(rows, server={"token": "t"}),
+                            r'<details class="auto" id="otomatik" open')
+        self.assertIn('id="otomatik" open', render.render(rows))
+        self.assertIn('id="otomatik" open', render.render(rows, snapshot=True))
+
+    def test_onlyAuto_mainTableEmpty(self):
+        page = render.render([self.rows()[1]])
+        self.assertIn('class="empty"', page)
+        self.assertIn('id="otomatik"', page)
+
+    def test_originSpan_escaped(self):
+        row = self.rows()[1]
+        row["entrypoint"] = "sdk<b>"
+        self.assertIn('<span class="m-origin">sdk&lt;b&gt;</span>', render.render([row]))
+
+    def test_hostsCell_showsAutoCount(self):
+        rows = [record(sid="u%d" % i, host="pc1", origin="user") for i in range(7)]
+        rows += [record(sid="a%d" % i, host="pc1", origin="auto") for i in range(10)]
+        tr = render.render_hosts(self.HOSTS, True, "tr", rows)
+        self.assertIn("7 · +10 otomatik", tr)
+        en = render.render_hosts(self.HOSTS, True, "en", rows)
+        self.assertIn("7 · +10 automated", en)
+        self.assertIn('<td class="num">1</td>', tr)
+        self.assertIn('<td class="num">17</td>', render.render_hosts(self.HOSTS, True))
+
+    def test_serveScript_scopesFilterAndRemembersAuto(self):
+        script = render.load_template("serve.js")
+        self.assertIn('querySelectorAll("#sessions tr[data-group]")', script)
+        self.assertIn("nobet-auto-open", script)
+
+    def test_english_page_hasNoTurkish(self):
+        page = render.render(self.rows(), server={"token": "t"}, lang="en")
+        self.assertIn("Automated sessions", page)
+        self.assertNotIn("Otomatik oturumlar", page)
+
+
 TURKISH_ONLY = ("bekliyor", "Çalışıyor", "Makineler", "oturum", "Bildirim",
                 "erişilemedi", "Tümü", "sn sonra", "Seni", "Bağlam", "Mesaj<",
                 "Kapandı", "Bitirdi", "Boşta", "anlık", "yenilenir", "Kaynak:")

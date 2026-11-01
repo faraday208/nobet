@@ -203,7 +203,7 @@
   var FILTER_KEY = "nobet-filter";
   var tabs = document.querySelectorAll("[data-filter]");
   var hostSelect = document.getElementById("host-filter");
-  var rows = document.querySelectorAll("tr[data-group]");
+  var rows = document.querySelectorAll("#sessions tr[data-group]");
   var emptyNote = document.getElementById("filter-empty");
   var filter = { group: "all", host: "" };
 
@@ -261,6 +261,22 @@
       });
     }
     applyFilter();
+  }
+
+  // ---- otomatik oturumlar bolumu ----
+  // Sayfa her yenilendiginde <details> varsayilana doner; acik/kapali durumu
+  // sessionStorage'da tutulur.
+  var AUTO_KEY = "nobet-auto-open";
+  var autoBox = document.getElementById("otomatik");
+  if (autoBox) {
+    try {
+      var savedAuto = sessionStorage.getItem(AUTO_KEY);
+      if (savedAuto === "1") { autoBox.open = true; }
+      else if (savedAuto === "0") { autoBox.open = false; }
+    } catch (e) { /* depolama yok: varsayilan */ }
+    autoBox.addEventListener("toggle", function () {
+      try { sessionStorage.setItem(AUTO_KEY, autoBox.open ? "1" : "0"); } catch (e) { /* onemsiz */ }
+    });
   }
 
   // ---- masaustu bildirimi ----

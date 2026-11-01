@@ -7,6 +7,11 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 ## [Yayımlanmamış]
 
 ### Eklendi
+- Otomatik oturumlar ayrı gösterilir: `entrypoint` değeri `sdk` ile başlayan
+  (Agent SDK, `claude -p`) etkileşime kapalı oturumlar ana listeden, özetten,
+  bekleyenler şeridinden, bildirimlerden ve uzun iş notlarından çıktı; tablonun
+  altında kapalı "Otomatik oturumlar" bölümünde durur. Makineler tablosunda
+  `7 · +10 otomatik` gösterilir
 - Uzun süren arka plan işi uyarısı: kabuk/alt ajan 30 dk, workflow 2 sa eşiğini
   aşınca satırda amber "uzun sürüyor" rozeti ve üstte satıra bağlanan not
   (`LONG_TASK_SECONDS`). Satırlara `id="s-<oturum>"` bağlantı hedefi eklendi
