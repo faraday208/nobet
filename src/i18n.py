@@ -44,7 +44,7 @@ STRINGS = {
         "sum_calm": "Seni bekleyen yok",
         "sum_blind": "Bekleyen görünmüyor (hook eksik)",
         "notice_title": "Hook eksik: bekleyen oturumlar görünmeyebilir",
-        "notice_body": "Hook olmadan pano “izin bekliyor”, “seni bekliyor”, “bitirdi” ve “kapandı” durumlarını göremez; yalnız “çalışıyor” ve “boşta” der. Açık oturumlar hook'u bir sonraki açılışta görür.",
+        "notice_body": "Hook olmadan pano “izin bekliyor”, “seni bekliyor”, “bitirdi” ve “kapandı” durumlarını göremez; yalnız “çalışıyor” ve “boşta” der. Açık oturumlar da hook'u genellikle hemen algılar; algılamazsa bir sonraki açılışta ya da /hooks menüsü açılınca devreye girer.",
         "notice_none": "kurulu değil",
         "notice_partial": "eksik: {events}",
         "notice_partial_hint": "Nöbet güncellendi, yeniden kurulmalı",
@@ -141,7 +141,7 @@ STRINGS = {
         "js_installing": "Kuruluyor…",
         "js_hook_done": "{name}: hook kuruldu",
         "js_backup": " · yedek {backup}",
-        "js_hook_pickup": " Açık oturumlar onu bir sonraki başlangıçta görür.",
+        "js_hook_pickup": " Açık oturumlar da genellikle hemen algılar.",
         "js_error": "Hata",
         # ---- uzak makine hata kodlari ----
         "rerr_no_answer": "uzak makineden geçerli cevap gelmedi",
@@ -194,8 +194,8 @@ STRINGS = {
         "cli_none": "yok",
         "cli_log_exists": "(var)",
         "cli_log_missing": "(henüz yok)",
-        "cli_pickup": ("Açık oturumlar ayarları başlarken okudu; yeni hook'lar bir sonraki\n"
-                       "oturumdan itibaren çalışır."),
+        "cli_pickup": ("Açık oturumlar da yeni hook'ları genellikle hemen algılar; algılamazsa\n"
+                       "bir sonraki açılışta devreye girer."),
         "cli_pickup_local": " /hooks menüsünü bir kez açmak da yeter.",
         "cli_invalid_alias": "geçersiz takma ad: {alias}",
         "cli_watching": "izleniyor; durdurmak için Ctrl+C",
@@ -231,7 +231,7 @@ STRINGS = {
         "sum_calm": "Nobody is waiting for you",
         "sum_blind": "Can't see waiting sessions (hook missing)",
         "notice_title": "Hook missing: waiting sessions may not show",
-        "notice_body": "Without the hook the board can't tell “needs permission”, “waiting for you”, “done” or “closed”; it only sees “running” and “idle”. Open sessions pick the hook up on their next start.",
+        "notice_body": "Without the hook the board can't tell “needs permission”, “waiting for you”, “done” or “closed”; it only sees “running” and “idle”. Open sessions usually pick the hook up right away; if not, it takes effect on their next start or once the /hooks menu is opened.",
         "notice_none": "not installed",
         "notice_partial": "incomplete: {events}",
         "notice_partial_hint": "Nöbet was updated; reinstall it",
@@ -320,7 +320,7 @@ STRINGS = {
         "js_installing": "Installing…",
         "js_hook_done": "{name}: hook installed",
         "js_backup": " · backup {backup}",
-        "js_hook_pickup": " Open sessions pick it up on their next start.",
+        "js_hook_pickup": " Open sessions usually pick it up right away.",
         "js_error": "Error",
         "rerr_no_answer": "no valid answer from the remote machine",
         "rerr_timeout": "timed out ({seconds} s)",
@@ -370,8 +370,8 @@ STRINGS = {
         "cli_none": "none",
         "cli_log_exists": "(exists)",
         "cli_log_missing": "(not created yet)",
-        "cli_pickup": ("Open sessions read their settings at startup; the new hooks take\n"
-                       "effect from the next session."),
+        "cli_pickup": ("Open sessions usually pick up the new hooks right away; if not, they\n"
+                       "take effect on the next start."),
         "cli_pickup_local": " Opening the /hooks menu once also works.",
         "cli_invalid_alias": "invalid alias: {alias}",
         "cli_watching": "watching; press Ctrl+C to stop",

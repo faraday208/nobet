@@ -114,8 +114,10 @@ satır olarak yazar. Pano anlık durumları buradan okur. Hook yoksa pano yalnı
 
 ### Ne zaman etkili olur
 
-Açık oturumlar hook'u bir sonraki açılışta görür; `/hooks` menüsünü bir kez
-açmak da yeter. Yeni açılan oturumlar doğrudan kullanır.
+Yeni açılan oturumlar hook'u doğrudan kullanır. Açık oturumlar da genellikle
+hemen algılar: Claude Code 2.1.316'da, kurulumdan önce açılmış oturumlar ilk
+olaylarını hemen yazdı. Algılamazsa hook bir sonraki açılışta ya da `/hooks`
+menüsü bir kez açılınca devreye girer.
 
 ### Kurulum ne yapar
 

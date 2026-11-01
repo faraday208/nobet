@@ -338,7 +338,7 @@ class RemoteCliTests(unittest.TestCase):
             _, output = self._main("install", "--host", "devbox", "--lang=en")
         self.assertIn("Hook installed (devbox): Stop", output)
         self.assertIn("Script", output)
-        self.assertIn("take\neffect from the next session.", output)
+        self.assertIn("if not, they\ntake effect on the next start.", output)
         self.assertNotIn("/hooks", output)
         self.assertNotIn("Backup", output)
 
