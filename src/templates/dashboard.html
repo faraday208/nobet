@@ -230,33 +230,34 @@
   .summary b { color: var(--ink); }
   .summary .is-attn, .summary .is-attn b { color: var(--amber-ink); }
   .summary .is-calm { color: var(--mute); }
-  .summary .is-blind { color: var(--amber-ink); text-decoration: none; }
+  .summary .is-blind { color: var(--red); text-decoration: none; }
   .summary .is-blind:hover { text-decoration: underline; }
 
-  /* ---- hook uyarisi ---- */
+  /* ---- hook uyarisi ----
+     Amber yalniz "seni bekliyor" demek (DESIGN.md); uyari sistemin kirmizisi + notr zemin. */
   .notice {
     margin-bottom: 20px; padding: 12px 16px 6px;
-    background: var(--amber-soft); border: 1px solid var(--strip-line); border-radius: 8px;
+    background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px;
   }
   .notice-title {
     display: flex; align-items: center; gap: 8px;
-    font-size: 14px; line-height: 20px; font-weight: 600; color: var(--amber-ink);
+    font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink);
   }
-  .notice-title svg { flex: none; }
+  .notice-title svg { flex: none; color: var(--red); }
   .notice-body { max-width: 72ch; margin-top: 4px; color: var(--ink); }
   .notice-list { margin-top: 8px; }
   .notice-row {
     display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0;
-    border-top: 1px solid var(--strip-sep);
+    border-top: 1px solid var(--line);
   }
   .notice-host { font-weight: 600; }
-  .notice-state { min-width: 0; color: var(--amber-ink); overflow-wrap: anywhere; }
+  .notice-state { min-width: 0; color: var(--red); overflow-wrap: anywhere; }
   .notice-state.is-ok { color: var(--ok); }
   .notice-state.is-warn { color: var(--red); }
   .notice-row .btn { margin-left: auto; }
   .notice-cmd { flex-basis: 100%; min-width: 0; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
   .notice-cmd code {
-    padding: 1px 6px; border: 1px solid var(--strip-line); border-radius: 4px;
+    padding: 1px 6px; border: 1px solid var(--line-strong); border-radius: 4px;
     background: var(--bg); font: 400 12px/18px var(--mono); overflow-wrap: anywhere;
   }
 
@@ -308,12 +309,12 @@
   .down:hover { text-decoration: underline; }
   .long {
     display: inline-flex; align-items: center; gap: 6px;
-    color: var(--amber-ink); font-size: 13px; text-decoration: none; min-width: 0;
+    color: var(--red); font-size: 13px; text-decoration: none; min-width: 0;
     overflow-wrap: anywhere;
   }
   .long svg { flex: none; }
   .long:hover { text-decoration: underline; }
-  .m-long { color: var(--amber-ink); }
+  .m-long { color: var(--red); }
   .host-filter {
     height: 32px; padding: 0 8px; border: 1px solid var(--line-strong); border-radius: 8px;
     background: var(--bg); color: var(--ink); font: 400 14px/1 var(--font);

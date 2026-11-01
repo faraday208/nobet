@@ -609,7 +609,16 @@ class HookNoticeTests(unittest.TestCase):
         html = render.render([], hosts=[LOCAL])
         rule = re.search(r"\n  \.notice \{(.*?)\}", html, re.S).group(1)
         self.assertNotIn("border-left", rule)
-        self.assertIn("var(--amber-soft)", rule)
+        # Amber yalniz "seni bekliyor" demek (DESIGN.md); uyari notr zemin + kirmizi.
+        self.assertNotIn("amber", rule)
+        self.assertIn("var(--panel)", rule)
+
+    def test_warnings_doNotUseAmber(self):
+        html = render.render([], hosts=[LOCAL])
+        for selector in (r"\.summary \.is-blind", r"\.notice-title", r"\.notice-state",
+                         r"\.long", r"\.m-long"):
+            rule = re.search(r"\n  %s \{(.*?)\}" % selector, html, re.S).group(1)
+            self.assertNotIn("amber", rule, selector)
 
 
 class NotifyRenderTests(unittest.TestCase):
