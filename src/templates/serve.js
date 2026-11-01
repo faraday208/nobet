@@ -122,9 +122,17 @@
     return false;
   }
 
+  // Sonuc butonun oldugu yerde gorunmeli: uyari kutusu sayfanin ustunde,
+  // Makineler notu ise en altta (uyaridan tiklayan onu gormez).
+  function noteFor(button) {
+    var row = button.closest(".notice-row");
+    return (row && row.querySelector(".notice-state")) || note;
+  }
+
   function hostAction(button, path, working, done) {
     if (!armed(button)) { return; }
     var name = button.getAttribute("data-alias");
+    var target = noteFor(button);
     button.removeAttribute("data-armed");
     button.classList.remove("is-armed");
     button.disabled = true;
@@ -133,11 +141,11 @@
       if (!d.ok) {
         button.disabled = false;
         button.textContent = T("js_error");
-        say(note, name + ": " + d.error, "warn");
+        say(target, name + ": " + d.error, "warn");
         holdUntil = Date.now() + 15000;
         return;
       }
-      say(note, done(name, d), "");
+      say(target, done(name, d), "ok");
       holdUntil = Date.now() + 8000;
       setTimeout(function () { location.reload(); }, 8000);
     });
