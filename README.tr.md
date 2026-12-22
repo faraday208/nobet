@@ -397,8 +397,8 @@ zararsızdır: oturum başına son olay kullanılır.
 - Python 3.9+ — **sıfır bağımlılık**, yalnızca standart kütüphane
 - PowerShell (hook script'i, Windows); Python hook'u diğer makinelerde
 - OpenSSH istemcisi (uzak makineler için; Windows'ta yerleşik)
-- Testler: `unittest`; GitHub Actions her değişiklikte Windows, Linux ve macOS'ta
-  koşar. macOS'ta yalnız bu testler koştu, elle denenmedi
+- Testler: `unittest`; GitHub Actions her değişiklikte Windows ve Linux'ta, haftada
+  bir de macOS'ta koşar. macOS'ta yalnız bu testler koştu, elle denenmedi
 
 ## 🧪 Test
 

@@ -30,7 +30,8 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
   "eksik" (bazı olaylar kurulu) olarak ayrıldı; iki modda da aynı
 
 ### Eklendi
-- Otomatik testler (GitHub Actions): Windows, Linux ve macOS; Python 3.9 ve 3.14
+- Otomatik testler (GitHub Actions): her gönderimde Windows ve Linux, haftada bir
+  macOS; Python 3.9 ve 3.14
 - İngilizce README; Türkçesi `README.tr.md` dosyasına taşındı. İkisine de uydurma
   oturumlarla çekilmiş ekran görüntüleri ve kısa bir canlandırma eklendi
   (`docs/screenshots/`)

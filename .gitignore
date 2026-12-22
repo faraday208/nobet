@@ -46,3 +46,4 @@ session-dash.html
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/tests.yml
+!/.github/workflows/tests-macos.yml
