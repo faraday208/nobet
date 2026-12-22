@@ -7,10 +7,26 @@
 !/hooks/
 !/bin/
 !/README.md
+!/README.tr.md
+!/docs/
 !/CHANGELOG.md
 !/LICENSE
 !/.gitignore
 !/.gitattributes
+
+# docs altinda yalniz ekran goruntuleri yayinlanir (oturumlari uydurma olmali)
+/docs/*
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/*.png
+
+# Acilan klasorlerin icinde de gizli bilgi, gunluk ve oturum kaydi girmez
+.env*
+*.pem
+*.key
+*.pfx
+*.log
+*.jsonl
 
 # Acilan klasorlerin icinde de derleme ciktisi girmez
 __pycache__/

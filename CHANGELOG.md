@@ -20,8 +20,16 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
   durumu değişen satır bir kez parlar; sunucu yanıt vermezse bilginin saati yazar
 - Ayarlar tek panelde, geniş ekranda bölüm adları solda
 - Pano ile Ayarlar arasında menü (Pano | Ayarlar); dişli düğmesi kalktı
+- Paket klasörü `nobet/` → `src/`; komutlar artık `python -m src`
+- `bin/nobet.cmd` yerel sunucuyu başlatıp panoyu tarayıcıda açıyor
+- Dosya modu (`python -m src`, `--watch`) da kayıtlı uzak makineleri tarıyor
+- Üst çubuktaki yerel **Hook kur** butonu uyarı kutusuna taşındı
+- Makineler tablosunda Hook hücresi "hook yok" (hiçbiri kurulu değil) ve
+  "eksik" (bazı olaylar kurulu) olarak ayrıldı; iki modda da aynı
 
 ### Eklendi
+- İngilizce README; Türkçesi `README.tr.md` dosyasına taşındı. İkisine de uydurma
+  oturumlarla çekilmiş ekran görüntüleri eklendi (`docs/screenshots/`)
 - Windows kurulumu (`bin\kur.cmd`, `python -m src setup` / `remove`): program
   kullanıcının kendi klasörüne kopyalanır, Başlat menüsüne ve "Yüklü uygulamalar"a
   eklenir, yönetici izni istemez. Windows açılışında masaüstü penceresi ve pano tek
@@ -46,7 +54,7 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
   altında kapalı "Otomatik oturumlar" bölümünde durur. Makineler tablosunda
   `7 · +10 otomatik` gösterilir
 - Uzun süren arka plan işi uyarısı: kabuk/alt ajan 30 dk, workflow 2 sa eşiğini
-  aşınca satırda amber "uzun sürüyor" rozeti ve üstte satıra bağlanan not
+  aşınca satırda kırmızı "uzun sürüyor" etiketi ve üstte satıra bağlanan not
   (`LONG_TASK_SECONDS`). Satırlara `id="s-<oturum>"` bağlantı hedefi eklendi
 - Uzak makineler: SSH ile bağlanılan makinelerdeki oturumlar aynı panoda,
   makine etiketiyle görünür (`remote` modülü). Uzak makineye kurulum gerekmez —
@@ -90,14 +98,6 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
   yazar
 - README'ye Hook bölümü: hangi olay hangi durumu verir, kurulum, uyarılar,
   kurulum ne yapar
-
-### Değişti
-- Paket klasörü `nobet/` → `src/`; komutlar artık `python -m src`
-- `bin/nobet.cmd` yerel sunucuyu başlatıp panoyu tarayıcıda açıyor
-- Dosya modu (`python -m src`, `--watch`) da kayıtlı uzak makineleri tarıyor
-- Üst çubuktaki yerel **Hook kur** butonu uyarı kutusuna taşındı
-- Makineler tablosunda Hook hücresi "hook yok" (hiçbiri kurulu değil) ve
-  "eksik" (bazı olaylar kurulu) olarak ayrıldı; iki modda da aynı
 
 ### Düzeltildi
 - Arka plan işi bekleyen oturum artık "Seni bekliyor" yerine "Çalışıyor"

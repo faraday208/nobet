@@ -1,398 +1,104 @@
+**English** · [Türkçe](README.tr.md)
+
 # Nöbet
 
-Aynı anda açık Claude Code oturumlarını tek ekranda gösteren pano.
+**See every open Claude Code session on one screen.** With five or six terminals open it gets hard to tell which
+session is working, which one finished and which one has been waiting for your permission for ten minutes. Nöbet
+answers that at a glance. (*Nöbet* is Turkish for "keeping watch".)
 
-## 📋 Proje Özeti
+![The Nöbet board: two sessions waiting at the top, then the running, finished and idle ones on a shared time axis](docs/screenshots/board-en.png)
 
-Beş altı terminal açıkken hangisinin ne işle meşgul olduğu, hangisinin sana
-baktığı karışıyor. Nöbet bu soruyu tek bakışta cevaplar: her oturumun başlığı,
-son verdiğin görev, ne kadar süredir sessiz olduğu, bağlam yükü ve kaç alt ajan
-çalıştırdığı.
+*The sessions in the screenshots are made up.*
 
-Claude Code'un **kendi ürettiği verilerden** beslenir — ayrı bir ajan çalıştırmaz,
-oturumlarını sarmalamaz, **token harcamaz**.
+It reads the files Claude Code already writes on your computer. It does not wrap your sessions, does not run an agent
+and **uses no tokens**. It is plain Python with **no dependencies**.
 
-| Kaynak | Ne verir |
-|---|---|
-| `~/.claude/projects/*/*.jsonl` | Başlık, son görev, çalışma dizini, dal, mod, tool dağılımı, bağlam yükü |
-| `~/.claude/session-events.jsonl` | Anlık durum — izin bekliyor mu, durdu mu, kapandı mı (hook yazar) |
+## What you get
 
-Transcript'ler kendiliğinden oluşur; hook ise anlık durumları (izin bekliyor,
-seni bekliyor, bitirdi, kapandı…) görünür kılar ve kurulumu isteğe bağlıdır.
-Ayrıntı: [Hook](#-hook).
+- **A board in the browser.** Each session is a row on the same time axis: status, title, your last prompt, project,
+  machine, branch, context size and how long it has been quiet. Waiting sessions stay on top.
+- **A small always-on-top window** (Windows). A thin strip with the counts that opens when a session needs you.
+- **Desktop notifications** when a session starts waiting for you.
+- **Other machines over SSH.** Sessions on a remote box show up on the same board.
+- **Long-running task hints** for background shells, subagents and workflows.
+- English and Turkish, light and dark theme.
 
-## 🚀 Quick Start
+![The desktop window, opened: status, title, project and time of each session](docs/screenshots/window-en.png)
+
+## Quick start
+
+You need Python 3.9 or newer.
 
 ```bash
-git clone <repo> nobet
+git clone https://github.com/faraday208/nobet.git
 cd nobet
-
-python -m src              # panoyu üret
-python -m src install      # anlık durum için hook'u kur (isteğe bağlı)
+python -m src install         # add the Claude Code hook (optional, recommended)
+python -m src serve --open    # open the board at http://127.0.0.1:8787
 ```
 
-Pano varsayılan olarak `~/.claude/session-dash.html` dosyasına yazılır.
-Günlük kullanım için:
+Without the hook Nöbet can only tell "running" from "idle". With it you also see *needs permission*, *waiting for you*,
+*done* and *closed*. The installer backs up your `~/.claude/settings.json`, adds only its own entries, and
+`python -m src uninstall` removes only those. The hook runs from this folder on Windows, so run `install` again if you
+move it.
 
-```bash
-bin\nobet.cmd                # yerel sunucuyu başlatır, panoyu tarayıcıda açar
-```
+### Install on Windows
 
-Her açılışta kendiliğinden başlaması için [kur](#-windowsa-kurulum).
+Double-click `bin\kur.cmd` (or run `python -m src setup`). It needs no administrator rights, but it does need Python
+from [python.org](https://www.python.org/downloads/), not the Microsoft Store version.
 
-Pano `http://127.0.0.1:8787` adresinde açılır ve kendini 10 saniyede bir yeniler.
-Sayfa baştan yüklenmez, yalnız içerik değişir: süzgeç ve kaydırma yerinde kalır,
-durumu değişen satır bir kez parlar. Sunucu kapanırsa üstte bilginin kaçta kaldığı
-yazar.
+- Nöbet is copied to `%LOCALAPPDATA%\Programs\Nobet` and added to the Start menu.
+- The window and the board start with Windows. Turn that off in **Settings → Start when Windows starts**.
+- To update, pull and run `bin\kur.cmd` again. To remove it, use Windows Settings → Installed apps.
 
-- **Çizelge:** her oturum aynı saat ekseninde bir şerittir, sağ kenar "şimdi"dir.
-  Çubuklar oturumun ne zaman çalıştığını gösterir; eksen, hareketin sığdığı en dar
-  aralığa kendisi daralır.
-- **Bekleyenler** en üstte, amber tonlu şerittedir; sunucu modunda bekleme süresi
-  saniye saniye ilerler. Bağlamı %80'i geçen oturumun çubuğu kırmızı olur.
-- **Sol sütun:** menü, durumlar ve makineler. Bir durum ya da makine adına
-  tıklayınca liste süzülür. "+ PC ekle" de buradadır (yalnız sunucu modu).
+## Other machines
 
-## 💿 Windows'a kurulum
+Click **+ Add machine** on the board and type a host from your `~/.ssh/config`. **Test** checks the connection, **Add**
+saves it.
 
-`bin\kur.cmd` dosyasına çift tıkla (ya da `python -m src setup`). Yönetici izni
-istemez; Python 3.9+ kurulu olmalıdır (Microsoft Store sürümü olmaz).
+- The remote machine needs only Python 3. The scanning code is sent over `ssh` each time and a small JSON comes back;
+  nothing is installed for scanning and raw transcripts are not copied.
+- Nöbet stores the host alias and the Python command, never keys or passwords.
+- For the live statuses, install the hook there too: the button on the board, or
+  `python -m src install --host <alias>`.
 
-- Program `%LOCALAPPDATA%\Programs\Nobet` altına kopyalanır; repo klasörüne bağlı kalmaz.
-- Başlat menüsüne **Nöbet** gelir; tıklayınca pano açılır.
-- Windows açılışında masaüstü penceresi açılır, pano arka planda konsolsuz bekler.
-  Tarayıcı kendiliğinden açılmaz. **Ayarlar → Windows açılışında başlat** ile ya da
-  Görev Yöneticisi'nden kapatılır.
-- Pencere ile pano tek programdır: pencereye gelip **Nöbet'i kapat** dersen ikisi de kapanır.
-- Güncellemek için `bin\kur.cmd`'yi yeniden çalıştır; açılış seçimin korunur.
-- Kaldırmak için Windows Ayarları → Yüklü uygulamalar → Nöbet (ya da
-  `python -m src remove`). Ayarların ve uzak makine kaydın silinmez.
+## Privacy and safety
 
-Klondan açılmış bir Nöbet (`bin\nobet.cmd`, `bin\nobet-overlay.cmd`) çalışıyorsa kurulu
-program onu kapatmaz, kapanmasını bekleyip yerine geçer. Hatalar
-`%LOCALAPPDATA%\nobet\nobet.log` dosyasına yazılır.
+- No telemetry and no outside service. Session data moves only between your own machines, over your own SSH.
+- The server listens on `127.0.0.1` only, checks the `Host` and `Origin` headers, and requires a token created at
+  startup for every action.
+- The board shows session titles and your last prompts. Look before you share a screenshot of yours.
 
-## 🪟 Masaüstü penceresi
+## Commands
 
-Tarayıcıya bakmadan durumu görmek için ekranda her zaman üstte duran, yarı
-saydam küçük bir pencere:
-
-```bash
-bin\nobet-overlay.cmd        # konsolsuz açar
-python -m src overlay        # aynısı, konsoldan
-```
-
-- Normalde ince bir şerittir: `1 izin bekliyor · 2 çalışıyor · 3 bitirdi`.
-- Bir oturum izin istediğinde, seni beklediğinde ya da bitirdiğinde genişler ve
-  oturumu 12 saniye gösterir. İzin bekleyen satır cevap verilene ya da ✕ ile
-  kapatılana kadar kalır.
-- Fare üstüne gelince kapanmamış oturumları listeler (en çok 8 satır). Satıra
-  tıklayınca pano o oturumda açılır; sunucu kapalıysa başlatılır.
-- Boş yerinden sürüklenir, yerini hatırlar (`%LOCALAPPDATA%\nobet\overlay.json`).
-  Klavye odağını almaz.
-
-Pano sunucusu gerekmez; pencere oturumları kendisi tarar, [Ayarlar](#-ayarlar)
-dosyasındaki tarama penceresine ve otomatik oturum seçimine uyar. Değişimleri
-görmesi için [hook](#-hook) kurulu olmalıdır. Hook günlüğünü izlediği için bu
-makinedeki olay bir saniyeden kısa sürede görünür; uzak makineler 10 saniyede bir
-taranır.
-
-- Claude Code izin bildirimini yaklaşık 6 saniye gecikmeyle gönderir.
-- İzin verdikten sonra satır, onaylanan komut bitince kalkar: cevabın kendisi için
-  hook olayı yoktur, transcript ilerleyince anlaşılır.
-- "Bitirdi" burada hemen, panoda ise 45 saniyeye kadar gecikmeyle görünür.
-
-Windows için tasarlandı ve orada denendi.
-
-## 🔔 Masaüstü bildirimi
-
-Panoya bakmadan haberdar olmak için sunucu modunda sol sütunun altındaki
-**Bildirimleri aç** butonuna bas ve tarayıcının sorduğu izni ver.
-
-- Bir oturum "izin bekliyor" ya da "seni bekliyor" durumuna **yeni** geçtiğinde
-  bir kez bildirim gelir: başlıkta durum ve makine, gövdede oturum başlığı ve
-  son görev. Oturum beklemekten çıkıp yeniden beklemeye düşerse tekrar gelir.
-- Bildirimleri açtığın anda zaten bekleyen oturumlar için bildirim gelmez.
-- Pano ön plandayken bildirim gösterilmez (zaten görüyorsun); oturum yine
-  "görüldü" sayılır.
-- Bildirime tıklayınca Nöbet sekmesi öne gelir.
-- Sekme başlığı da bekleyen sayısını taşır (`(2) Nöbet`), favicon amber olur.
-
-Bildirimler yalnızca sunucu modunda çalışır; tarayıcı dosyadan açılan sayfaya
-bildirim izni vermez. Arka plandaki sekme sayfayı baştan yüklediği için bildirimi
-küçük bir service worker (`/sw.js`) gösterir, böylece bildirim kaybolmaz.
-Bildirim, durum değiştikten 10–20 saniye sonra gelir (tarama + sayfa yenileme).
-Tarayıcı izni adres başınadır: `--port` ile başka bir port kullanırsan
-bildirimleri orada bir kez daha açman gerekir.
-
-## 🌐 Dil
-
-Pano Türkçe ve İngilizce kullanılabilir. Marka adı her iki dilde "Nöbet" kalır.
-
-- **Sunucu modu:** sol sütunun altındaki **TR | EN** düğmesiyle seçilir; seçim tarayıcıda
-  `nobet-lang` çerezinde saklanır. Seçim yoksa tarayıcının dili
-  (`Accept-Language`), o da desteklenmiyorsa sistem dili kullanılır.
-- **Dosya ve snapshot modu:** `--lang tr|en` ile seçilir. Verilmezse
-  `NOBET_LANG` ortam değişkeni, o da yoksa sistem dili (`LC_ALL`, `LC_MESSAGES`,
-  `LANG`, ardından işletim sisteminin yerel ayarı) kullanılır.
-
-Sistem dili Türkçe değilse varsayılan İngilizcedir. Komut satırı çıktıları
-(`install`, `status`, `uninstall`, `serve`) ve `--help` de aynı kuralla seçilen
-dilde yazılır. Çıktı bir dosyaya ya da pipe'a yönlendirildiğinde UTF-8 kodlanır.
-
-## 🪝 Hook
-
-Hook, Claude Code'un olaylarını `~/.claude/session-events.jsonl` dosyasına tek
-satır olarak yazar. Pano anlık durumları buradan okur. Hook yoksa pano yalnızca
-"çalışıyor" ve "boşta" der.
-
-| Panodaki durum | Hangi olaydan |
+| Command | What it does |
 |---|---|
-| izin bekliyor, seni bekliyor | `Notification` |
-| bitirdi | `Stop` |
-| kapandı, yeniden başladı | `SessionEnd` |
-| bağlam budanıyor | `PreCompact` |
-| (ayrı durum yok) | `SessionStart` — oturum başlangıcı günlüğe yazılır, sınıflandırmada kullanılmaz |
+| `python -m src serve --open` | Start the local server and open the board (`--port`, `--verbose`) |
+| `python -m src overlay` | Open the always-on-top window |
+| `python -m src` | Write the board once to `~/.claude/session-dash.html` |
+| `python -m src --watch` | Write it again every 10 seconds |
+| `python -m src --snapshot` | Write a version that does not refresh |
+| `python -m src install` / `uninstall` / `status` | Manage the hook (`--host <alias>` for a remote machine) |
+| `python -m src setup` / `remove` | Install or remove the Windows program |
 
-`Stop`'tan sonra transcript son 45 saniye içinde yazıldıysa oturum hâlâ
-"çalışıyor" görünür; "bitirdi" bu süre dolunca çıkar.
+`--hours=24` changes how far back it looks (12 hours by default). `--lang en` or `--lang tr` sets the language.
 
-### Kurulum
+## Good to know
 
-- **Pano (sunucu modu):** hook eksik makine için çıkan uyarı kutusunda **Hook kur**
-  butonu (iki adımlı onay). Uzak makineler için de aynı kutu.
-- **Dosya modu:** uyarı kutusu buton yerine kurulum komutunu gösterir.
-- **Komut satırı:** `python -m src install`; uzak makinede
-  `python -m src install --host <takma ad>`.
+- The desktop window and the installer are for Windows. The board itself is plain Python and a browser page.
+- Claude Code sends its permission notification about 6 seconds late, so Nöbet hears about it then.
+- A session can show as "running" on the board for up to 45 seconds after it finishes.
+- If a terminal is killed, Claude Code sends no closing event and the session shows as "idle".
+- Nöbet relies on Claude Code's local file format, which is not a public API and can change.
 
-### Pano eksiği nasıl söyler
+The [Turkish README](README.tr.md) goes deeper: settings, status rules and architecture. Code comments and the
+[changelog](CHANGELOG.md) are in Turkish too.
 
-- Uyarı kutusu: "Hook eksik: bekleyen oturumlar görünmeyebilir".
-- Panonun başlığı, bekleyen yokken "Seni bekleyen yok" yerine "Bekleyen görünmüyor
-  (hook eksik)" der.
-- Sol sütunda makinenin yanında "hook yok" / "hook eksik" yazar.
-- Ayarlar'daki Makineler tablosunda Hook hücresi: "kurulu", "hook yok" (hiçbiri kurulu değil)
-  ya da "eksik" (bazı olaylar kurulu).
-- "eksik", Nöbet güncellenip yeni bir olay eklendiğinde çıkar; hook yeniden
-  kurulmalı.
-
-### Ne zaman etkili olur
-
-Yeni açılan oturumlar hook'u doğrudan kullanır. Açık oturumlar da genellikle
-hemen algılar: Claude Code 2.1.316'da, kurulumdan önce açılmış oturumlar ilk
-olaylarını hemen yazdı. Algılamazsa hook bir sonraki açılışta ya da `/hooks`
-menüsü bir kez açılınca devreye girer.
-
-### Kurulum ne yapar
-
-- Her çalışmada `settings.json`'ın zaman damgalı yedeği alınır.
-- Yalnızca `--nobet-hook` etiketli kendi girdileri eklenir ya da kaldırılır;
-  etiketsiz eski kurulumlar tanınır ve yükseltilir.
-- Girdiler `async` çalışır, oturumu bekletmez.
-- Windows'ta `powershell -ExecutionPolicy Bypass` ile **repodaki**
-  `hooks/session-log.ps1` çalışır. Repo taşınır ya da silinirse hook çalışmaz;
-  `install`'ı yeniden çalıştır.
-- Uzak makinede script `~/.local/share/nobet/` (tanımlıysa
-  `$XDG_DATA_HOME/nobet/`, Windows'ta `%LOCALAPPDATA%\nobet\`) altına kopyalanır.
-
-`python -m src status` hook'un durumunu **Durum** satırında gösterir (tamam /
-kurulu değil / eksik) ve eksikse kurulum komutunu söyler.
-`python -m src uninstall` yalnızca kendi girdilerini kaldırır.
-
-## ⚙️ Ayarlar
-
-Sunucu modunda menüdeki **Ayarlar** bağlantısı ya da `http://127.0.0.1:8787/ayarlar`. Değişince
-altta Kaydet çubuğu çıkar; kaydedince pano hemen yeni değerlerle taranır.
-Kaydedilmemiş değişiklikle sayfadan çıkarsan tarayıcı uyarır. Dosya ve snapshot
-modunda ayarlar sayfası yoktur.
-
-| Ayar | Varsayılan | Geçerli | Etki |
-|---|---|---|---|
-| Otomatik oturumlar | ayrı bölüm | ayrı bölüm / ana listede / gizli | Agent SDK ve `claude -p` oturumlarının panodaki yeri |
-| Kabuk ve alt ajan | 30 dk | 5–1440 | Bu süreyi aşan arka plan işi "uzun sürüyor" olur |
-| Workflow | 120 dk | 5–1440 | Aynısı, workflow için |
-| Bildirim gönderen durumlar | izin bekliyor + seni bekliyor | ikisi de açık/kapalı | Masaüstü bildirimi hangi durumlarda gelsin (bildirimi açıp kapatan düğme panoda kalır) |
-| Tarama penceresi | 12 saat | 1–168 | Son kaç saatte açılan oturumlar listelensin |
-
-Ayarlar `~/.claude/nobet-settings.json` dosyasında durur ve **makineye özgüdür**:
-başka bir makineye kopyalanmaz, uzak makinelere gitmez (uzağa yalnızca hesaplanan
-eşikler gönderilir). Dosya yoksa, bozuksa ya da bir değer geçersizse o ayar
-varsayılana döner.
-
-Tarama penceresinde öncelik: komut satırındaki `--hours` > ayar dosyası >
-varsayılan. `--hours` verilmişse sayfadaki alan kilitlidir ve nedenini söyler.
-Dosya modu (`python -m src`, `--watch`) da ayar dosyasını her turda okur: tarama
-penceresi, uzun iş eşikleri ve otomatik oturumların yeri aynen uygulanır.
-
-Makineler tablosu Ayarlar sayfasının altındadır (PC ekle, Hook kur, Kaldır);
-makine kaldırmak yalnız buradan yapılır. Buradaki işlemler Kaydet'e bağlı değildir, hemen uygulanır.
-
-## 🖧 Uzak makineler
-
-Oturumların bir kısmı başka makinelerde (SSH ile bağlanılan bir geliştirme
-kutusu gibi) koşuyorsa, o makineleri panoya eklersin; oturumları aynı ekranda,
-makine etiketiyle görünür.
-
-1. `bin\nobet.cmd` (ya da `python -m src serve --open`) ile panoyu aç.
-2. **+ PC ekle** → `~/.ssh/config` içindeki takma adı yaz (liste önerir) →
-   **Dene** bağlantıyı, Python sürümünü ve oturum sayısını gösterir → **Ekle**.
-3. Uzak makinede anlık durumları da görmek için hook'u kur — bkz.
-   [Hook](#-hook).
-
-Nasıl çalışır:
-
-- **Tarama için uzak makineye kurulum gerekmez** (hook ayrı bir adımdır).
-  Tarama kodu her döngüde `ssh <takma ad> python3 -` ile stdin'den gönderilir; geriye yalnızca küçük bir JSON döner, ham transcript
-  kablodan geçmez. Uzakta yalnızca Python 3 gerekir; `python3` / `python`
-  ekleme sırasında kendiliğinden bulunur.
-- **Kimlik bilgisi saklanmaz.** Kullanıcı, anahtar ve adres `~/.ssh/config`'te
-  kalır; kayıt (`~/.claude/nobet-hosts.json`) yalnızca takma adı ve Python
-  komutunu tutar. Bağlantı `BatchMode=yes` ile kurulur — parola soran makine
-  asılmaz, hata verir.
-- **Erişilemeyen makine** panonun üstünde, sol sütunda ve Ayarlar'da "erişilemedi"
-  olarak görünür ve 60 saniye tekrar denenmez; kapalı bir makine döngüyü yavaşlatmaz. "Oturum yok" ile
-  "bakamadım" karışmasın diye eski satırları gösterilmez.
-- **Uzak hook** PowerShell gerektirmez: `hooks/session-log.py` uzak makinenin
-  senkronize edilmeyen veri dizinine (`~/.local/share/nobet/`,
-  Windows'ta `%LOCALAPPDATA%\nobet\`) kopyalanır; olay günlüğü her iki
-  durumda uzaktaki `~/.claude/session-events.jsonl` dosyasıdır. Kurulum için
-  bkz. [Hook](#-hook).
-
-### Sunucunun güvenliği
-
-Sunucu senin SSH anahtarlarınla uzak komut tetiklediği için:
-
-- yalnızca `127.0.0.1`'e bağlanır — ağdan erişilemez,
-- her POST, açılışta üretilen token'ı `X-Nobet-Token` başlığında taşır; özel
-  başlık başka bir sitenin isteğini CORS preflight'a sokar ve sunucu buna izin
-  vermez,
-- `Host` / `Origin` başlıkları `127.0.0.1` / `localhost` dışındaysa reddeder
-  (DNS rebinding),
-- takma ad doğrulanmadan (`-` ile başlayan, boşluk/kabuk karakteri içeren ad
-  reddedilir) `ssh`'a hiçbir şey geçmez,
-- bildirim betiği `/sw.js` de aynı `Host` denetiminden geçer; token içermez,
-  hiçbir isteği önbelleğe almaz ya da araya girmez.
-
-### Komutlar
-
-| Komut | Ne yapar |
-|---|---|
-| `python -m src` | Panoyu bir kez üretir |
-| `python -m src --watch` | 10 saniyede bir yeniden üretir |
-| `python -m src --snapshot` | Yenilenmeyen sürüm — paylaşmak için |
-| `python -m src --out=yol.html` | Çıktı dosyasını değiştirir |
-| `python -m src --hours=24` | Tarama penceresini genişletir (varsayılan 12 saat). Ayar dosyasındaki değerden önce gelir — bkz. [Ayarlar](#-ayarlar) |
-| `python -m src --lang en` | Pano ve komut çıktılarının dili (`tr` / `en`); `serve` için çerez ve tarayıcı dili yoksa varsayılan |
-| `python -m src serve` | Yerel sunucu: pano + "PC ekle" + masaüstü bildirimi (`--port`, `--open`, `--verbose`) |
-| `python -m src overlay` | Her zaman üstte duran küçük pencere — bkz. [Masaüstü penceresi](#-masaüstü-penceresi) |
-| `python -m src setup` / `remove` | Programı Windows'a kurar / kaldırır — bkz. [Windows'a kurulum](#-windowsa-kurulum) |
-| `python -m src install` | Hook'u `settings.json`'a kurar — bkz. [Hook](#-hook) |
-| `python -m src uninstall` | Yalnızca kendi kurduğu girdileri kaldırır |
-| `python -m src status` | Kurulum durumunu gösterir (**Durum** satırı: tamam / kurulu değil / eksik) — bkz. [Hook](#-hook) |
-| `python -m src install --host devbox` | Aynısı, uzak makinede (`uninstall` / `status` için de geçerli) |
-
-Dosya modu (`python -m src`, `--watch`) da eklenen uzak makineleri tarar;
-yalnızca buton ve form yoktur.
-
-## 🏗️ Architecture
-
-```
-src/
-  scan.py       transcript + hook günlüğü -> durum tablosu (salt okunur)
-  remote.py     SSH ile uzak tarama: kodu stdin'den gönderir, JSON alır
-  hosts.py      uzak makine kaydı (~/.claude/nobet-hosts.json)
-  fsutil.py     atomik dosya yazımı (settings.json, makine kaydı, uzak hook)
-  render.py     durum tablosu -> HTML
-  i18n.py       Türkçe / İngilizce metinler, dil seçimi, süre ve sayı biçimi
-  server.py     yerel sunucu: pano, ayarlar sayfası, "PC ekle" API'si (yalnızca 127.0.0.1)
-  overlay.py    masaüstü penceresinin mantığı: anlık durum, hangi değişim gösterilir
-  overlay_window.py  pencerenin kendisi (tkinter)
-  desktop.py    Windows kurulumu, açılış kaydı ve kurulu programın kendisi
-  settings.py   kullanıcı ayarları: varsayılanlar, aralıklar, doğrulama, okuma/yazma
-  install.py    settings.json hook kurulumu
-  cli.py        komut satırı
-  templates/    dashboard.html, settings.html, row.html, hosts.html, nobet-sw.js
-                (bildirim); style.css iki sayfaya ortak gömülür; betikler:
-                common.js (iki sayfada ortak), board.js (yalnız pano),
-                settings.js (yalnız ayarlar) — CSS'i düzenlemek için Python'a dokunma
-hooks/
-  session-log.ps1   hook'un çağırdığı script (Windows)
-  session-log.py    taşınabilir eşi (PowerShell'siz makine, uzak kurulum)
-```
-
-Katmanlar tek yönlü: `cli / server → remote → (scan | install)`, ardından
-`render`. `scan` diskten okur ve düz sözlükler döner; `remote` aynı sözlükleri
-uzak makineden getirir ve tiplerini doğrular; `render` yalnızca o sözlükleri
-alır, dosya sistemine bakmaz. Bu ayrım testleri sahte veriyle çalıştırılabilir kılar.
-
-### Durum sınıflandırması
-
-Sıra önemli — aksiyon gerektiren durum her zaman önce gelir:
-
-| Durum | Koşul |
-|---|---|
-| `permission` / `waiting` | Son hook olayı `Notification` |
-| `restarted` | Son hook olayı `SessionEnd`, gerekçe `clear` / `resume` — oturum aynı terminalde devam ediyor |
-| `closed` | Son hook olayı `SessionEnd`, başka bir gerekçeyle (`exit`, `logout`, …) |
-| `running` | Transcript son 45 saniyede yazılmış ya da başlatılan bir arka plan işinin bittiğine dair kayıt yok (transcript en çok 6 saattir sessizse) |
-| `done` | Son hook olayı `Stop` |
-| `idle` | Hiçbiri |
-
-Claude Code turu bitince "waiting for your input" bildirimi gönderir; arka plan
-işi sürüyorsa Nöbet bunu "seni bekliyor" saymaz. İzin isteği yine "izin bekliyor"dur.
-
-Arka plan işi kabuk ve alt ajan için 30 dakikayı, workflow için 2 saati geçince
-satırda kırmızı "uzun sürüyor" etiketi ve sayfanın üstünde bir not çıkar (not satıra
-bağlanır). Nöbet takılmış işi gerçekten uzun süren işten ayıramaz; bu bir ipucudur.
-Eşikler [Ayarlar](#-ayarlar) sayfasından değişir (varsayılanlar `src/scan.py`
-içindeki `LONG_TASK_SECONDS` sabitindedir).
-
-Kapanan oturum listenin en altında ve solgun tonda gösterilir. `SessionEnd`
-en iyi çabadır: terminal penceresi zorla kapatılırsa hook hiç çalışmaz ve o
-oturum eskisi gibi `idle` görünür.
-
-### Otomatik oturumlar
-
-Transcript kayıtlarındaki `entrypoint` alanı `sdk` ile başlayan oturumlar (Agent
-SDK, `claude -p`; ör. `security-guidance` eklentisinin her commit sonrası açtığı
-güvenlik incelemeleri) etkileşime kapalıdır. Bunlar ana listede, özet sayılarında,
-bekleyenlerde, bildirimlerde ve uzun iş notlarında yer almaz; tablonun
-altındaki kapalı "Otomatik oturumlar" bölümünde durur (dosya ve snapshot modunda
-açık gelir). Makineler tablosunda oturum sayısının yanında `+N otomatik` yazar.
-`entrypoint` alanı yoksa oturum etkileşimli sayılır. Bu davranış
-[Ayarlar](#-ayarlar) sayfasındaki **Otomatik oturumlar** seçimiyle değişir:
-ayrı bölüm (varsayılan), ana listede (senin oturumlarınla birlikte listelenir ve
-sayılır; satırda kaynak etiketi görünür) ya da gizli (hiçbir yerde yok, Makineler
-tablosundaki `+N otomatik` de dahil).
-
-### Neden `PreToolUse` hook'u yok
-
-Her tool çağrısında process başlatmak beş paralel oturumda fark edilir gecikme
-yaratır. Hangi tool'un çalıştığı zaten transcript'ten okunuyor, dolayısıyla
-hook yalnızca seyrek olaylara (`Notification`, `Stop`, `SessionStart`,
-`SessionEnd`, `PreCompact`) bağlanır ve `async: true` ile çalışır — oturumu hiç
-bekletmez. Aynı günlüğe `PreCompact` yazan başka bir hook varsa yinelenen satır
-zararsızdır: oturum başına son olay kullanılır.
-
-## 🛠️ Tech Stack
-
-- Python 3.9+ — **sıfır bağımlılık**, yalnızca standart kütüphane
-- PowerShell (hook script'i, Windows); Python hook'u diğer makinelerde
-- OpenSSH istemcisi (uzak makineler için; Windows'ta yerleşik)
-- Testler: `unittest`
-
-## 🧪 Test
+## Tests
 
 ```bash
 python -m unittest discover -s tests -t .
 ```
 
-## 📚 Documentation
+## License
 
-- [CHANGELOG.md](CHANGELOG.md) — sürüm geçmişi
-- Kod içi docstring'ler — her modülün başında ne işe yaradığı ve neden öyle
-  tasarlandığı yazar
-
-## 📄 License
-
-MIT — bkz. [LICENSE](LICENSE)
+[MIT](LICENSE). Nöbet is an independent project and is not affiliated with Anthropic.
