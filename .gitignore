@@ -36,6 +36,12 @@ __pycache__/
 session-dash.html
 *.html.bak
 
-# Nokta ile baslayan klasorler (.claude, .impeccable, .github...) hicbir
-# derinlikte depoya girmez. Son satirda durur ki yukaridaki izinler bunu ezmesin.
+# Nokta ile baslayan klasorler (.claude, .impeccable...) hicbir derinlikte
+# depoya girmez; tek istisna kokteki .github icindeki otomatik testler. Sonda
+# durur ki yukaridaki izinler bunu ezmesin.
 .*/
+!/.github/
+/.github/*
+!/.github/workflows/
+/.github/workflows/*
+!/.github/workflows/tests.yml
