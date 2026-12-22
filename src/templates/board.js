@@ -10,10 +10,7 @@
   // Filtre: durum sekmeleri + makine secici. Secim sessionStorage'da tutulur,
   // sayfa her yenilendiginde geri uygulanir.
   var FILTER_KEY = "nobet-filter";
-  var tabs = document.querySelectorAll("[data-filter]");
-  var hostSelect = document.getElementById("host-filter");
-  var rows = document.querySelectorAll("#sessions tr[data-group]");
-  var emptyNote = document.getElementById("filter-empty");
+  var tabs, hostSelect, rows, emptyNote; // icerik her yenilendiginde yeniden bulunur
   var filter = { group: "all", host: "" };
 
   function loadFilter() {
@@ -46,7 +43,12 @@
     if (emptyNote) { emptyNote.hidden = shown > 0 || rows.length === 0; }
   }
 
-  if (tabs.length) {
+  function setupFilter() {
+    tabs = document.querySelectorAll("[data-filter]");
+    hostSelect = document.getElementById("host-filter");
+    rows = document.querySelectorAll("#sessions tr[data-group]");
+    emptyNote = document.getElementById("filter-empty");
+    if (!tabs.length) { return; }
     loadFilter();
     var groups = Array.prototype.map.call(tabs, function (t) { return t.getAttribute("data-filter"); });
     if (groups.indexOf(filter.group) < 0) { filter.group = "all"; }
@@ -73,11 +75,13 @@
   }
 
   // ---- otomatik oturumlar bolumu ----
-  // Sayfa her yenilendiginde <details> varsayilana doner; acik/kapali durumu
+  // Icerik her yenilendiginde <details> varsayilana doner; acik/kapali durumu
   // sessionStorage'da tutulur.
   var AUTO_KEY = "nobet-auto-open";
-  var autoBox = document.getElementById("otomatik");
-  if (autoBox) {
+
+  function setupAuto() {
+    var autoBox = document.getElementById("otomatik");
+    if (!autoBox) { return; }
     try {
       var savedAuto = sessionStorage.getItem(AUTO_KEY);
       if (savedAuto === "1") { autoBox.open = true; }
@@ -89,11 +93,12 @@
   }
 
   // ---- masaustu bildirimi ----
-  // Sayfa 10 sn'de bir yenilendigi icin "ne bildirildi" bilgisi yalnizca
-  // localStorage'da yasar. Bildirim sayfaya degil service worker'a bagli gosterilir.
+  // "Ne bildirildi" bilgisi localStorage'da yasar: arka plandaki sekme sayfayi
+  // bastan yukler (bkz. refresh). Bildirim sayfaya degil service worker'a bagli gosterilir.
   var NOTIFY_FLAG = "nobet-notify";
   var NOTIFIED_KEY = "nobet-notified";
   var notifyBtn = document.getElementById("notify-toggle");
+  var notifyReady = false;
   var notifyLabel = notifyBtn ? notifyBtn.querySelector("span") : null;
 
   function store(key, value) {
@@ -120,7 +125,7 @@
 
   function waiting() {
     var out = [];
-    var items = document.querySelectorAll(".attn-row[data-sid]");
+    var items = document.querySelectorAll('#sessions tr[data-group="attn"]');
     for (var i = 0; i < items.length; i += 1) {
       if (!notifyAllowed(items[i].getAttribute("data-state"))) { continue; }
       out.push({
@@ -179,6 +184,7 @@
       window.isSecureContext) {
     navigator.serviceWorker.register("/sw.js").then(function () {
       notifyBtn.hidden = false;
+      notifyReady = true;
       paintNotify();
       if (notifyOn()) { detect(); }
     }).catch(function () { /* ozellik kapali kalir */ });
@@ -200,8 +206,105 @@
     };
   }
 
-  // Meta-refresh yerine: sayfa yalnizca bos bir anda yenilenir (C.settled).
-  setInterval(function () {
-    if (C.settled()) { location.reload(); }
-  }, REFRESH_MS);
+  // ---- yenileme ----
+  // Sayfa bastan yuklenmez: yeni surum arka planda alinir, yalnizca <main> degisir.
+  // Kaydirma, odak ve filtre yerinde kalir; ekran titremez.
+  var FETCH_MS = 8000;
+  var stale = document.getElementById("stale");
+  var loading = false;
+  var lastGood = new Date();
+
+  function clockText(date) {
+    return ("0" + date.getHours()).slice(-2) + ":" + ("0" + date.getMinutes()).slice(-2);
+  }
+
+  function states() {
+    var out = {};
+    Array.prototype.forEach.call(rows || [], function (row) {
+      out[row.getAttribute("data-sid")] = row.getAttribute("data-state");
+    });
+    return out;
+  }
+
+  // Kullanici metin seciyorsa ya da makine secicisi aciksa icerik altindan cekilmez.
+  function reading() {
+    if (!document.hasFocus()) { return false; }
+    var selection = window.getSelection();
+    return (selection && !selection.isCollapsed) ||
+      (hostSelect && document.activeElement === hostSelect);
+  }
+
+  // Odaktaki ogenin yeni icerikteki karsiligini bulan secici.
+  function focusKey() {
+    var el = document.activeElement;
+    if (!el || !el.closest("main")) { return ""; }
+    if (el.id) { return "#" + el.id; }
+    if (el.hasAttribute("data-filter")) { return '[data-filter="' + el.getAttribute("data-filter") + '"]'; }
+    if (el.hasAttribute("data-alias")) {
+      return '[data-action="' + el.getAttribute("data-action") + '"][data-alias="' +
+        el.getAttribute("data-alias") + '"]';
+    }
+    return el.tagName === "SUMMARY" ? "#otomatik > summary" : "";
+  }
+
+  function swap(markup) {
+    var next = new DOMParser().parseFromString(markup, "text/html");
+    var token = next.querySelector('meta[name="nobet-token"]');
+    var main = next.querySelector("main");
+    // Sunucu yeniden baslamis: eski token gecersiz, betik de eskimis olabilir.
+    // Gizli sekme: tarayici zamanlayicilari seyrekletir, bastan yuklemek bunu sifirlar.
+    if (!main || !token || token.getAttribute("content") !== C.token || document.hidden) {
+      location.reload();
+      return;
+    }
+    var before = states();
+    var focus = focusKey();
+    document.querySelector("main").innerHTML = main.innerHTML;
+    document.title = next.title;
+    document.getElementById("favicon").href = next.getElementById("favicon").href;
+    var clock = document.querySelector(".clock");
+    var newClock = next.querySelector(".clock");
+    if (clock && newClock) { clock.textContent = newClock.textContent; }
+    setupFilter();
+    setupAuto();
+    Array.prototype.forEach.call(rows, function (row) {
+      if (before[row.getAttribute("data-sid")] !== row.getAttribute("data-state")) {
+        row.classList.add("is-new");
+      }
+    });
+    var target = focus && document.querySelector(focus);
+    if (target) { target.focus({ preventScroll: true }); }
+    if (notifyReady && notifyOn()) { detect(); }
+  }
+
+  function refresh() {
+    if (loading || !C.settled() || reading()) { return; }
+    loading = true;
+    var abort = new AbortController();
+    var timer = setTimeout(function () { abort.abort(); }, FETCH_MS);
+    fetch(location.pathname, { cache: "no-store", signal: abort.signal }).then(function (res) {
+      if (!res.ok) { throw new Error("HTTP " + res.status); }
+      return res.text();
+    }).then(function (markup) {
+      lastGood = new Date();
+      stale.hidden = true;
+      if (C.settled() && !reading()) { swap(markup); }
+    }).catch(function () {
+      if (stale.hidden) {
+        stale.textContent = T("js_stale", { time: clockText(lastGood) });
+        stale.hidden = false;
+      }
+    }).then(function () {
+      clearTimeout(timer);
+      loading = false;
+    });
+  }
+
+  setupFilter();
+  setupAuto();
+  setInterval(refresh, REFRESH_MS);
+  // Sekmeye gecildigi an guncel cevap gorunsun.
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) { refresh(); }
+  });
 })();

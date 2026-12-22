@@ -21,6 +21,9 @@ from . import settings as prefs
 #: Baglam cubuklarini olceklendirmek icin varsayilan context penceresi.
 CONTEXT_WINDOW = 1_000_000
 
+#: Baglam bu yuzdeyi gecince cubuk uyari rengine doner (budama yaklasiyor).
+CONTEXT_HIGH = 80
+
 #: Kayittaki ``state`` -> (Turkce etiket, grup, ton). Gorunen etiket dile gore
 #: ``i18n``'den gelir (``state_<durum>``); buradaki Turkce etiket tek kaynaktan
 #: turetilir. Turkce buyuk harfle sabit yazilir: ``str.capitalize()`` "izin"i
@@ -98,7 +101,11 @@ def format_age(seconds, lang="tr"):
     return i18n.age(seconds, lang)
 
 
-def format_tokens(count):
+def format_tokens(count, lang="tr"):
+    """``840`` / ``250K`` / ``2,4M`` (EN ``2.4M``)."""
+    if count >= 1_000_000:
+        text = ("%.1f" % (count / 1_000_000)).replace(".0", "")
+        return (text if lang == "en" else text.replace(".", ",")) + "M"
     if count >= 1000:
         return "%dK" % round(count / 1000)
     return str(count)
@@ -168,93 +175,74 @@ def _long_title(rec, lang):
     return html.escape(text)
 
 
+def _tags(rec, lang):
+    """Basligin yanindaki etiketler: yalnizca olagan disi olan (alt is, uzun is)."""
+    tags = []
+    if rec.get("bg_long"):
+        tags.append('<span class="tag m-long" title="%s">%s</span>'
+                    % (_long_title(rec, lang), _t(
+                        lang, "bg_long", count=rec["bg_long"],
+                        age=format_age(rec.get("bg_long_age") or 0, lang))))
+    for field, key in (("background", "bg_tasks"), ("subagents", "subagents"),
+                       ("workflows", "workflows")):
+        if rec.get(field):
+            tags.append('<span class="tag">%s</span>' % i18n.count(lang, rec[field], key))
+    if rec.get("origin") == "auto" and rec.get("entrypoint"):
+        tags.append('<span class="tag m-origin">%s</span>' % esc(rec["entrypoint"]))
+    return "".join(tags)
+
+
 def render_row(rec, context_window=CONTEXT_WINDOW, show_host=False, lang="tr"):
-    """Oturum tablosunun tek satiri (``<tr>``)."""
+    """Oturum tablosunun tek satiri (``<tr>``).
+
+    Genis ekranda iki satir metin; dar ekranda gizlenen sutunlarin bilgisi
+    ``t-meta`` satirinda yasar.
+    """
     _label, group, tone = _meta(rec)
     host = rec.get("host") or ""
+    project = esc(project_label(rec), 40)
+    messages = i18n.count(lang, rec["messages"], "messages")
+    where = [esc(x, 40) for x in (host if show_host else "", rec.get("branch")) if x]
+    top = list((rec.get("tools") or {}).items())[:3]
+    tools = " · ".join("%s %d" % (esc(name), count) for name, count in top)
 
-    parts = ['<span class="sid">%s</span>' % esc(rec["short"]),
-             # Dar ekranda Proje/Mesaj sutunlari gizlenir; bilgi burada yasar.
-             '<span class="m-narrow m-proj">%s</span>' % esc(project_label(rec), 40),
-             '<span class="m-narrow">%s</span>'
-             % i18n.count(lang, rec["messages"], "messages")]
-    if rec.get("background"):
-        parts.append('<span class="m-bg">%s</span>'
-                     % i18n.count(lang, rec["background"], "bg_tasks"))
-    if rec.get("bg_long"):
-        parts.append('<span class="m-long" title="%s">%s</span>'
-                     % (_long_title(rec, lang), _t(
-                         lang, "bg_long", count=rec["bg_long"],
-                         age=format_age(rec.get("bg_long_age") or 0, lang))))
-    if rec.get("subagents"):
-        parts.append("<span>%s</span>" % i18n.count(lang, rec["subagents"], "subagents"))
-    if rec.get("workflows"):
-        parts.append("<span>%s</span>" % i18n.count(lang, rec["workflows"], "workflows"))
-    if rec.get("origin") == "auto" and rec.get("entrypoint"):
-        parts.append('<span class="m-origin">%s</span>' % esc(rec["entrypoint"]))
-    if rec.get("branch"):
-        parts.append("<span>%s</span>" % esc(rec["branch"]))
-    if rec.get("mode"):
-        parts.append("<span>%s</span>" % esc(rec["mode"]))
-    tools = rec.get("tools") or {}
-    top = list(tools.items())[:3]
-    if top:
-        parts.append("<span>%s</span>" % " · ".join(
-            "%s %d" % (esc(name), count) for name, count in top))
+    parts = ['<span class="m-proj">%s</span>' % text for text in [project] + where]
+    parts += ["<span>%s</span>" % text for text in (
+        messages, tools, esc(rec.get("mode")) if rec.get("mode") else "") if text]
+    parts.append('<span class="sid">%s</span>' % esc(rec["short"]))
+
+    notify = ""
+    if group == "attn":  # bildirim betigi basligi ve gorevi buradan okur
+        notify = ' data-title="%s" data-task="%s"' % (
+            esc(rec.get("title"), 90), esc(rec.get("last_prompt"), 120))
 
     pct = min(100, round(rec["tokens"] / context_window * 100))
     return fill(load_template("row.html"), {
         "GROUP": group,
         "SID": esc(rec.get("sid") or rec.get("short")),
+        "SHORT": esc(rec["short"]),
         "STATE": esc(rec.get("state")),
         "TONE": tone,
         "HOST_ATTR": esc(host),
+        "NOTIFY": notify,
         "BADGE": _badge(rec, lang),
         "AGE": format_age(rec["idle_seconds"], lang),
         "TITLE": esc(rec.get("title") or i18n.text(lang, "untitled"), 90),
+        "TAGS": _tags(rec, lang),
         "PROMPT": esc(rec.get("last_prompt") or "—", 160),
         "META": "".join(parts),
-        "HOSTCELL": ('<td class="c-host">%s</td>' % esc(host, 40) if show_host else ""),
-        "PROJECT": esc(project_label(rec), 40),
-        "MESSAGES": rec["messages"],
-        "TOKENS": format_tokens(rec["tokens"]),
+        "PROJECT": project,
+        "WHERE": " · ".join(where),
+        "MESSAGES": messages,
+        "TOOLS": tools,
+        "TOKENS": format_tokens(rec["tokens"], lang),
+        "CTX_CLASS": " is-high" if pct >= CONTEXT_HIGH else "",
         "CTX_TITLE": html.escape(i18n.text(
             lang, "ctx_title", tokens="{:,}".format(rec["tokens"]),
-            window=format_tokens(context_window))),
+            window=format_tokens(context_window, lang))),
         "PCT": pct,
         "PCT_LABEL": i18n.percent(pct, lang),
     })
-
-
-def render_attention_row(rec, lang="tr"):
-    """"Seni bekleyenler" seridindeki tek satir."""
-    where = " · ".join(x for x in (esc(rec.get("host"), 40),
-                                   esc(project_label(rec), 40)) if x)
-    title = esc(rec.get("title") or i18n.text(lang, "untitled"), 90)
-    task = esc(rec.get("last_prompt"), 160)
-    text = "%s · %s" % (title, task) if task else title
-    return ('<li class="attn-row" data-sid="%s" data-state="%s" data-title="%s" '
-            'data-task="%s" data-host="%s">%s<b class="attn-age">%s</b>'
-            '<span class="attn-text">%s</span>'
-            '<span class="attn-where">%s</span></li>'
-            % (esc(rec.get("sid") or rec.get("short")), esc(rec.get("state")),
-               esc(rec.get("title"), 90), esc(rec.get("last_prompt"), 120),
-               esc(rec.get("host"), 40),
-               _badge(rec, lang), format_age(rec["idle_seconds"], lang), text, where))
-
-
-def render_attention(rows, lang="tr"):
-    """Yalnizca bekleyen oturum varsa serit; yoksa bos metin."""
-    waiting = [r for r in rows if _meta(r)[1] == "attn"]
-    if not waiting:
-        return ""
-    # Izin bekleyen once; kendi icinde tarama sirasi korunur (kararli siralama).
-    waiting.sort(key=lambda r: 0 if r["state"] == "permission" else 1)
-    items = "".join("\n      " + render_attention_row(r, lang) for r in waiting)
-    return ('<section class="attn" aria-labelledby="attn-title">'
-            '<h2 id="attn-title">%s</h2>'
-            '<ul class="attn-list">%s\n    </ul></section>'
-            % (_t(lang, "attn_title"), items))
 
 
 def _group_counts(rows):
@@ -264,33 +252,40 @@ def _group_counts(rows):
     return counts
 
 
-def render_summary(rows, lang="tr", hook_gap=False):
-    counts = _group_counts(rows)
+def render_summary(rows, lang="tr", hook_gap=False, show_counts=True):
+    """Panonun cevabi: ustte kim bekliyor, altinda tek satir dokum.
+
+    ``show_counts``: durum sayilari; sunucu modunda ayni sayilar sekmelerdedir.
+    """
+    waiting = [r for r in rows if _meta(r)[1] == "attn"]
+    if waiting:
+        key = "sum_head_one" if len(waiting) == 1 else "sum_head"
+        head = '<p class="sum-head is-attn">%s</p>' % _t(lang, key, count=len(waiting))
+    elif hook_gap:
+        # Hook yokken "bekleyen yok" demek yalan olur: pano bekleyeni goremez.
+        head = ('<p class="sum-head"><a class="is-blind" href="#hook-notice">%s</a></p>'
+                % _t(lang, "sum_blind"))
+    else:
+        head = '<p class="sum-head">%s</p>' % _t(lang, "sum_calm")
+
     parts = []
-    if not counts["attn"]:
-        if hook_gap:
-            # Hook yokken "bekleyen yok" demek yalan olur: pano bekleyeni goremez.
-            parts.append('<a class="is-blind" href="#hook-notice">%s</a>'
-                         % _t(lang, "sum_blind"))
-        else:
-            parts.append('<span class="is-calm">%s</span>' % _t(lang, "sum_calm"))
-    for group in GROUPS:
-        if counts[group]:
-            cls = ' class="is-attn"' if group == "attn" else ""
-            parts.append("<span%s><b>%d</b> %s</span>"
-                         % (cls, counts[group], _t(lang, "sum_" + group)))
+    if waiting:
+        longest = format_age(max(r["idle_seconds"] for r in waiting), lang)
+        parts.append("<span>%s <b>%s</b></span>" % (_t(lang, "sum_longest"), longest))
+    if show_counts:
+        counts = _group_counts(rows)
+        parts += ["<span><b>%d</b> %s</span>" % (counts[g], _t(lang, "sum_" + g))
+                  for g in GROUPS if g != "attn" and counts[g]]
     parts.append("<span>%s <b>%s</b></span>"
                  % (_t(lang, "sum_context"),
-                    format_tokens(sum(r["tokens"] for r in rows))))
-    subs = sum(r["subagents"] for r in rows)
-    flows = sum(r["workflows"] for r in rows)
-    if subs:
-        parts.append("<span><b>%d</b> %s</span>"
-                     % (subs, html.escape(i18n.noun(lang, subs, "subagents"))))
-    if flows:
-        parts.append("<span><b>%d</b> %s</span>"
-                     % (flows, html.escape(i18n.noun(lang, flows, "workflows"))))
-    return '<p class="summary">%s</p>' % "".join(parts)
+                    format_tokens(sum(r["tokens"] for r in rows), lang)))
+    for field in ("subagents", "workflows"):
+        total = sum(r[field] for r in rows)
+        if total:
+            parts.append("<span><b>%d</b> %s</span>"
+                         % (total, html.escape(i18n.noun(lang, total, field))))
+    return ('<div class="summary">%s<p class="sum-line">%s</p></div>'
+            % (head, "".join(parts)))
 
 
 _BELL_ICON = ('<svg width="16" height="16" viewBox="0 0 24 24" fill="none" '
@@ -385,17 +380,22 @@ def render_hook_notice(statuses, mode, lang="tr"):
                "".join("\n      " + r for r in rows)))
 
 
-def render_toolbar(rows, statuses, server, lang="tr"):
-    """Filtre cubugu (yalnizca sunucu modu). Dosya modunda yalnizca uyari."""
+def render_notes(rows, statuses, lang="tr"):
+    """Erisilemeyen makine ve uzun suren is notlari; yoksa bos metin."""
     notes = _down_notes(statuses, lang) + _long_notes(rows, lang)
-    if not server:
-        return '<div class="notes">%s</div>' % notes if notes else ""
+    return '<div class="notes">%s</div>' % notes if notes else ""
+
+
+def render_toolbar(rows, statuses, server, lang="tr"):
+    """Filtre cubugu: yalnizca sunucu modunda ve suzulecek oturum varken."""
+    if not server or not rows:
+        return ""
     counts = _group_counts(rows)
     counts["all"] = len(rows)
     tabs = "".join(
-        '<button type="button" class="tab" data-filter="%s" aria-pressed="%s">'
+        '<button type="button" class="tab%s" data-filter="%s" aria-pressed="%s">'
         '%s<i>%d</i></button>'
-        % (key, "true" if key == "all" else "false", _t(lang, "tab_" + key),
+        % (" has-attn" if key == "attn" and counts["attn"] else "", key, "true" if key == "all" else "false", _t(lang, "tab_" + key),
            counts[key])
         for key in _TAB_KEYS)
     select = ""
@@ -408,8 +408,8 @@ def render_toolbar(rows, statuses, server, lang="tr"):
                   % (_t(lang, "host_label"), _t(lang, "host_all"), options))
     return ('<div class="toolbar"><div class="tabs" role="group" '
             'aria-label="%s">%s</div>'
-            '<div class="tools-right">%s%s</div></div>'
-            % (_t(lang, "filter_label"), tabs, notes, select))
+            '%s</div>'
+            % (_t(lang, "filter_label"), tabs, select))
 
 
 def split_rows(rows):
@@ -424,13 +424,11 @@ def render_table(rows, show_host, window_hours, lang="tr", auto=False):
         key = "empty_title_one" if window_hours == 1 else "empty_title"
         return ('<div class="empty"><p class="empty-title">%s</p><p>%s</p></div>'
                 % (_t(lang, key, hours=window_hours), _t(lang, "empty_hint")))
-    host_head = '<th class="c-host">%s</th>' % _t(lang, "col_host") if show_host else ""
-    head = ('<tr><th class="c-state">%s</th><th class="c-title">%s</th>%s'
-            '<th class="c-proj">%s</th><th class="c-idle num">%s</th>'
-            '<th class="c-ctx">%s</th><th class="c-msg num">%s</th></tr>'
-            % (_t(lang, "col_state"), _t(lang, "col_session"), host_head,
-               _t(lang, "col_project"), _t(lang, "col_idle"),
-               _t(lang, "col_context"), _t(lang, "col_messages")))
+    head = ('<tr><th class="c-state">%s</th><th class="c-title">%s</th>'
+            '<th class="c-proj">%s</th><th class="c-act">%s</th>'
+            '<th class="c-ctx">%s</th><th class="c-idle num">%s</th></tr>'
+            % (_t(lang, "col_state"), _t(lang, "col_session"), _t(lang, "col_project"),
+               _t(lang, "col_activity"), _t(lang, "col_context"), _t(lang, "col_idle")))
     body = "".join("\n" + render_row(r, show_host=show_host, lang=lang).rstrip()
                    for r in rows)
     if auto:
@@ -450,7 +448,7 @@ def render_auto(auto_rows, show_host, lang="tr", open_=False):
     table = render_table(auto_rows, show_host, 0, lang, auto=True)
     return ('<details class="auto" id="otomatik"%s><summary>%s<i>%d</i>'
             '<span class="auto-hint">%s</span></summary>'
-            '<div class="table-wrap">%s</div></details>'
+            '<div class="table-wrap surface">%s</div></details>'
             % (" open" if open_ else "", _t(lang, "auto_title"), len(auto_rows),
                _t(lang, "auto_hint"), table))
 
@@ -547,7 +545,7 @@ def render_hosts(statuses, server=False, lang="tr", rows=None, intro=""):
                 '<th>%s</th>%s</tr>'
                 % (_t(lang, "h_machine"), _t(lang, "h_conn"), _t(lang, "h_sessions"),
                    _t(lang, "h_hook"), "<th></th>" if server else ""))
-        table = ('<div class="table-wrap"><table class="hosts-table"><thead>%s</thead>'
+        table = ('<div class="table-wrap surface"><table class="hosts-table"><thead>%s</thead>'
                  '<tbody>%s</tbody></table></div>'
                  % (head, "".join("\n" + render_host(s, server, lang, rows) for s in statuses)))
     note = ('<p class="host-note" id="host-note" role="status" aria-live="polite"></p>'
@@ -677,6 +675,8 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
         auto_mode = "section"
     all_rows = rows
     rows, auto_rows = _split_by_mode(all_rows, auto_mode)
+    # Bekleyen her seyin onunde, izin bekleyen en ustte; gerisi tarama sirasinda.
+    rows = sorted(rows, key=lambda r: {"permission": 0, "waiting": 1}.get(r["state"], 2))
     hosts, host_rows = _hosts_for_mode(hosts, all_rows, auto_mode)
     attention = _group_counts(rows)["attn"]
 
@@ -686,7 +686,7 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
     clock_left = '<span class="clock">%s</span>' % clock
     if server:
         right = ('<span class="clock">%s</span>' % clock +
-                 '<button type="button" class="btn" id="notify-toggle" '
+                 '<button type="button" class="btn bell" id="notify-toggle" '
                  'data-action="toggle-notify" hidden>%s<span>%s</span>'
                  '</button>'
                  '<button type="button" class="btn btn-primary" data-action="open-add">'
@@ -720,10 +720,11 @@ def render(rows, snapshot=False, window_hours=12, now=None, hosts=None, server=N
         "TOPBAR_RIGHT": right,
         # Dil secici eylem kumesinin disinda: telefonda marka satirinda kalabilsin.
         "LANG_SWITCH": _lang_switch(lang) if server else "",
-        "SUMMARY": render_summary(rows, lang, bool(_hook_gap(hosts))) if rows else "",
+        "SUMMARY": render_summary(rows, lang, bool(_hook_gap(hosts)),
+                                  show_counts=not server) if rows else "",
+        "NOTES": render_notes(rows, hosts, lang),
         "NOTICE": render_hook_notice(
             hosts, "snapshot" if snapshot else "server" if server else "file", lang),
-        "ATTENTION": render_attention(rows, lang),
         "TOOLBAR": render_toolbar(rows, hosts, bool(server), lang),
         "SESSIONS": render_table(rows, show_host, window_hours, lang),
         "AUTO": render_auto(auto_rows, show_host, lang, open_=not server),

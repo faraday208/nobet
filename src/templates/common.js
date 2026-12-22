@@ -25,7 +25,6 @@ window.NobetCommon = (function () {
   var form = document.getElementById("add-form");
   var input = document.getElementById("add-alias");
   var result = document.getElementById("add-result");
-  var note = document.getElementById("host-note");
   var inFlight = 0;
   var holdUntil = 0;
 
@@ -128,7 +127,7 @@ window.NobetCommon = (function () {
   // Makineler notu ise en altta (uyaridan tiklayan onu gormez).
   function noteFor(button) {
     var row = button.closest(".notice-row");
-    return (row && row.querySelector(".notice-state")) || note;
+    return (row && row.querySelector(".notice-state")) || document.getElementById("host-note");
   }
 
   function hostAction(button, path, working, done) {
@@ -207,5 +206,5 @@ window.NobetCommon = (function () {
       !document.querySelector("[data-armed]");
   }
 
-  return { T: T, post: post, say: say, actions: actions, settled: settled };
+  return { T: T, token: TOKEN, post: post, say: say, actions: actions, settled: settled };
 })();

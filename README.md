@@ -39,6 +39,10 @@ bin\nobet.cmd                # yerel sunucuyu başlatır, panoyu tarayıcıda a�
 ```
 
 Pano `http://127.0.0.1:8787` adresinde açılır ve kendini 10 saniyede bir yeniler.
+Sayfa baştan yüklenmez, yalnız içerik değişir: süzgeç ve kaydırma yerinde kalır,
+durumu değişen satır bir kez parlar. Sunucu kapanırsa üstte bilginin kaçta kaldığı
+yazar. Bekleyen oturumlar tablonun en üstünde sarı zeminlidir; bağlamı %80'i geçen
+oturumun çubuğu kırmızı olur.
 Uzak makine eklemek için kullanılan "+ PC ekle" butonu yalnızca bu modda vardır.
 
 ## 🪟 Masaüstü penceresi
@@ -88,8 +92,8 @@ Panoya bakmadan haberdar olmak için sunucu modunda üst çubuktaki
 - Sekme başlığı da bekleyen sayısını taşır (`(2) Nöbet`), favicon'a nokta eklenir.
 
 Bildirimler yalnızca sunucu modunda çalışır; tarayıcı dosyadan açılan sayfaya
-bildirim izni vermez. Pano her 10 saniyede yenilendiği için bildirimi küçük bir
-service worker (`/sw.js`) gösterir, böylece sayfa yenilense de bildirim kaybolmaz.
+bildirim izni vermez. Arka plandaki sekme sayfayı baştan yüklediği için bildirimi
+küçük bir service worker (`/sw.js`) gösterir, böylece bildirim kaybolmaz.
 Bildirim, durum değiştikten 10–20 saniye sonra gelir (tarama + sayfa yenileme).
 Tarayıcı izni adres başınadır: `--port` ile başka bir port kullanırsan
 bildirimleri orada bir kez daha açman gerekir.
@@ -137,7 +141,7 @@ satır olarak yazar. Pano anlık durumları buradan okur. Hook yoksa pano yalnı
 ### Pano eksiği nasıl söyler
 
 - Uyarı kutusu: "Hook eksik: bekleyen oturumlar görünmeyebilir".
-- Özet satırı, bekleyen yokken "Seni bekleyen yok" yerine "Bekleyen görünmüyor
+- Panonun başlığı, bekleyen yokken "Seni bekleyen yok" yerine "Bekleyen görünmüyor
   (hook eksik)" der.
 - Makineler tablosunda Hook hücresi: "kurulu", "hook yok" (hiçbiri kurulu değil)
   ya da "eksik" (bazı olaylar kurulu).
@@ -308,7 +312,7 @@ Claude Code turu bitince "waiting for your input" bildirimi gönderir; arka plan
 işi sürüyorsa Nöbet bunu "seni bekliyor" saymaz. İzin isteği yine "izin bekliyor"dur.
 
 Arka plan işi kabuk ve alt ajan için 30 dakikayı, workflow için 2 saati geçince
-satırda amber "uzun sürüyor" rozeti ve sayfanın üstünde bir not çıkar (not satıra
+satırda kırmızı "uzun sürüyor" etiketi ve sayfanın üstünde bir not çıkar (not satıra
 bağlanır). Nöbet takılmış işi gerçekten uzun süren işten ayıramaz; bu bir ipucudur.
 Eşikler [Ayarlar](#-ayarlar) sayfasından değişir (varsayılanlar `src/scan.py`
 içindeki `LONG_TASK_SECONDS` sabitindedir).
@@ -322,7 +326,7 @@ oturum eskisi gibi `idle` görünür.
 Transcript kayıtlarındaki `entrypoint` alanı `sdk` ile başlayan oturumlar (Agent
 SDK, `claude -p`; ör. `security-guidance` eklentisinin her commit sonrası açtığı
 güvenlik incelemeleri) etkileşime kapalıdır. Bunlar ana listede, özet sayılarında,
-bekleyenler şeridinde, bildirimlerde ve uzun iş notlarında yer almaz; tablonun
+bekleyenlerde, bildirimlerde ve uzun iş notlarında yer almaz; tablonun
 altındaki kapalı "Otomatik oturumlar" bölümünde durur (dosya ve snapshot modunda
 açık gelir). Makineler tablosunda oturum sayısının yanında `+N otomatik` yazar.
 `entrypoint` alanı yoksa oturum etkileşimli sayılır. Bu davranış

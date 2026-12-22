@@ -7,6 +7,14 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 ## [Yayımlanmamış]
 
 ### Değişti
+- Pano yenilendi: üstte cevap cümlesi ("2 oturum seni bekliyor") ve en uzun bekleyen;
+  ayrı "Seni bekleyenler" şeridi kalktı, bekleyenler tablonun en üstünde sarı zeminli
+  satırlar. Makine ve Mesaj sütunları Proje ve yeni Etkinlik sütununa taşındı, satırlar
+  iki kata indi; oturum kimliği satırın üstüne gelince görünür. Bağlamı %80'i geçen
+  oturumun çubuğu kırmızı
+- Sunucu modunda sayfa baştan yüklenmeden yenilenir: süzgeç, odak ve kaydırma korunur,
+  durumu değişen satır bir kez parlar; sunucu yanıt vermezse bilginin saati yazar
+- Ayarlar tek panelde, geniş ekranda bölüm adları solda; telefonda üst çubuk kısaldı
 - Pano ile Ayarlar arasında üst menü (Pano | Ayarlar); dişli düğmesi kalktı
 
 ### Eklendi
