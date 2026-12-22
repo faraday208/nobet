@@ -12,6 +12,7 @@ ayni olmak zorunda (testle denetlenir). Anahtar onekleri:
 * ``rerr_`` — uzak makine hata kodlari (``remote`` uretir, ``render`` cevirir)
 * ``api_`` — sunucu API hata iletileri
 * ``set_`` — ayarlar sayfasi
+* ``ov_`` — masaustu penceresi (``overlay``)
 * ``cli_`` — komut satiri ciktilari ve ``--help``; ``log_`` — sunucu gunlugu (stderr)
 """
 
@@ -216,7 +217,20 @@ STRINGS = {
         "sessions_one": "oturum",
         "cli_description": "Aynı anda açık Claude Code oturumlarını tek ekranda gösterir.",
         "cli_help_help": "bu yardımı göster ve çık",
-        "cli_help_command": "varsayılan: dash",
+        # ---- masaustu penceresi ----
+        "ov_permission": "izin bekliyor",
+        "ov_waiting": "seni bekliyor",
+        "ov_running": "çalışıyor",
+        "ov_done": "bitirdi",
+        "ov_calm": "Açık oturum yok",
+        "ov_loading": "Taranıyor…",
+        "ov_error": "Tarama hatası: {error}",
+        "ov_more": "+{count} oturum daha",
+        "ov_open": "Panoyu aç",
+        "ov_quit": "Pencereyi kapat",
+        "cli_ov_running": "Pencere zaten açık.",
+        "cli_ov_no_display": "Pencere açılamadı: {error}",
+        "cli_help_command": "varsayılan: dash; overlay: her zaman üstte duran küçük pencere",
         "cli_help_out": "panonun yazılacağı dosya",
         "cli_help_hours": "kaç saat geriye bakılsın",
         "cli_help_snapshot": "otomatik yenilemeyi kapat",
@@ -442,7 +456,20 @@ STRINGS = {
         "sessions_one": "session",
         "cli_description": "Shows every open Claude Code session on one screen.",
         "cli_help_help": "show this help message and exit",
-        "cli_help_command": "default: dash",
+        # ---- masaustu penceresi ----
+        "ov_permission": "needs permission",
+        "ov_waiting": "waiting for you",
+        "ov_running": "working",
+        "ov_done": "done",
+        "ov_calm": "No open sessions",
+        "ov_loading": "Scanning…",
+        "ov_error": "Scan error: {error}",
+        "ov_more": "+{count} more sessions",
+        "ov_open": "Open the board",
+        "ov_quit": "Close window",
+        "cli_ov_running": "The window is already open.",
+        "cli_ov_no_display": "Could not open the window: {error}",
+        "cli_help_command": "default: dash; overlay: small always-on-top window",
         "cli_help_out": "file to write the board to",
         "cli_help_hours": "how many hours back to look",
         "cli_help_snapshot": "turn off auto-refresh",

@@ -10,6 +10,11 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 - Pano ile Ayarlar arasında üst menü (Pano | Ayarlar); dişli düğmesi kalktı
 
 ### Eklendi
+- Masaüstü penceresi (`python -m src overlay`, `bin\nobet-overlay.cmd`): her zaman
+  üstte duran, yarı saydam, odağı almayan şerit. Durum sayılarını gösterir; izin
+  bekleyen, seni bekleyen ve biten oturumda genişler. Hook günlüğünü izler, yerel
+  olay bir saniyeden kısa sürede görünür. Tarama kayıtlarına `event`, `event_at` ve
+  `written_at` alanları eklendi (uzak makineler dahil)
 - Ayarlar sayfası (`/ayarlar`, sunucu modu; üst menüde Pano | Ayarlar): otomatik
   oturumların yeri (ayrı bölüm / ana listede / gizli), uzun iş eşikleri (kabuk ve
   alt ajan, workflow), hangi durumların bildirim göndereceği ve tarama penceresi.

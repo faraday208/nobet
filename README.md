@@ -41,6 +41,38 @@ bin\nobet.cmd                # yerel sunucuyu başlatır, panoyu tarayıcıda a�
 Pano `http://127.0.0.1:8787` adresinde açılır ve kendini 10 saniyede bir yeniler.
 Uzak makine eklemek için kullanılan "+ PC ekle" butonu yalnızca bu modda vardır.
 
+## 🪟 Masaüstü penceresi
+
+Tarayıcıya bakmadan durumu görmek için ekranda her zaman üstte duran, yarı
+saydam küçük bir pencere:
+
+```bash
+bin\nobet-overlay.cmd        # konsolsuz açar
+python -m src overlay        # aynısı, konsoldan
+```
+
+- Normalde ince bir şerittir: `1 izin bekliyor · 2 çalışıyor · 3 bitirdi`.
+- Bir oturum izin istediğinde, seni beklediğinde ya da bitirdiğinde genişler ve
+  oturumu 12 saniye gösterir. İzin bekleyen satır cevap verilene ya da ✕ ile
+  kapatılana kadar kalır.
+- Fare üstüne gelince kapanmamış oturumları listeler (en çok 8 satır). Satıra
+  tıklayınca pano o oturumda açılır; sunucu kapalıysa başlatılır.
+- Boş yerinden sürüklenir, yerini hatırlar (`%LOCALAPPDATA%\nobet\overlay.json`).
+  Klavye odağını almaz.
+
+Pano sunucusu gerekmez; pencere oturumları kendisi tarar, [Ayarlar](#-ayarlar)
+dosyasındaki tarama penceresine ve otomatik oturum seçimine uyar. Değişimleri
+görmesi için [hook](#-hook) kurulu olmalıdır. Hook günlüğünü izlediği için bu
+makinedeki olay bir saniyeden kısa sürede görünür; uzak makineler 10 saniyede bir
+taranır.
+
+- Claude Code izin bildirimini yaklaşık 6 saniye gecikmeyle gönderir.
+- İzin verdikten sonra satır, onaylanan komut bitince kalkar: cevabın kendisi için
+  hook olayı yoktur, transcript ilerleyince anlaşılır.
+- "Bitirdi" burada hemen, panoda ise 45 saniyeye kadar gecikmeyle görünür.
+
+Windows için tasarlandı ve orada denendi.
+
 ## 🔔 Masaüstü bildirimi
 
 Panoya bakmadan haberdar olmak için sunucu modunda üst çubuktaki
@@ -220,6 +252,7 @@ Sunucu senin SSH anahtarlarınla uzak komut tetiklediği için:
 | `python -m src --hours=24` | Tarama penceresini genişletir (varsayılan 12 saat). Ayar dosyasındaki değerden önce gelir — bkz. [Ayarlar](#-ayarlar) |
 | `python -m src --lang en` | Pano ve komut çıktılarının dili (`tr` / `en`); `serve` için çerez ve tarayıcı dili yoksa varsayılan |
 | `python -m src serve` | Yerel sunucu: pano + "PC ekle" + masaüstü bildirimi (`--port`, `--open`, `--verbose`) |
+| `python -m src overlay` | Her zaman üstte duran küçük pencere — bkz. [Masaüstü penceresi](#-masaüstü-penceresi) |
 | `python -m src install` | Hook'u `settings.json`'a kurar — bkz. [Hook](#-hook) |
 | `python -m src uninstall` | Yalnızca kendi kurduğu girdileri kaldırır |
 | `python -m src status` | Kurulum durumunu gösterir (**Durum** satırı: tamam / kurulu değil / eksik) — bkz. [Hook](#-hook) |
@@ -239,6 +272,8 @@ src/
   render.py     durum tablosu -> HTML
   i18n.py       Türkçe / İngilizce metinler, dil seçimi, süre ve sayı biçimi
   server.py     yerel sunucu: pano, ayarlar sayfası, "PC ekle" API'si (yalnızca 127.0.0.1)
+  overlay.py    masaüstü penceresinin mantığı: anlık durum, hangi değişim gösterilir
+  overlay_window.py  pencerenin kendisi (tkinter)
   settings.py   kullanıcı ayarları: varsayılanlar, aralıklar, doğrulama, okuma/yazma
   install.py    settings.json hook kurulumu
   cli.py        komut satırı

@@ -97,6 +97,17 @@ def read_events(path=None):
     return latest
 
 
+def event_epoch(event):
+    """Hook olayinin ani (epoch saniye, tamsayi); okunamazsa ``0``.
+
+    PowerShell 7 haneli kesir yazar; Python 3.9 en cok 6 hane okur.
+    """
+    stamp = (event or {}).get("ts")
+    if not isinstance(stamp, str):
+        return 0
+    return _epoch(re.sub(r"(\.\d{6})\d+", r"\1", stamp)) or 0
+
+
 def classify(idle_seconds, event, background=0):
     """Oturumun su anki durumu -> ``(state, aciklama)``.
 
@@ -418,7 +429,8 @@ def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None, long_thresholds=None):
         sid = os.path.basename(path)[:-6]
         idle_seconds = int(now - mtime)
         subagents, workflows = _count_children(path)
-        state, label = classify(idle_seconds, events.get(sid), parsed["background"])
+        event = events.get(sid)
+        state, label = classify(idle_seconds, event, parsed["background"])
 
         rec = dict(parsed)
         bg = rec.pop("_bg", [])  # uzaga/render'a gitmez
@@ -438,6 +450,9 @@ def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None, long_thresholds=None):
             state=state,
             state_label=label,
             origin=origin_of(parsed["entrypoint"]),
+            event=(event or {}).get("event"),
+            event_at=event_epoch(event),
+            written_at=int(mtime),
         )
         rows.append(rec)
 

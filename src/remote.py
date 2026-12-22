@@ -321,10 +321,11 @@ def hook_status(alias, python, runner=None):
 
 
 _INT_FIELDS = ("messages", "tokens", "idle_seconds", "subagents", "workflows",
-               "background", "bg_long", "bg_long_age", "bg_long_started")
+               "background", "bg_long", "bg_long_age", "bg_long_started",
+               "event_at", "written_at")
 _TEXT_FIELDS = ("sid", "short", "project", "cwd", "title", "last_prompt",
                 "branch", "mode", "last_tool", "state_label", "bg_long_desc",
-                "bg_long_id", "entrypoint")
+                "bg_long_id", "entrypoint", "event")
 
 
 #: Uzaktan gelen tamsayilarin ust siniri. Epoch olarak 2286 yili; Windows'ta
