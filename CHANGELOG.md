@@ -22,6 +22,11 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 - Pano ile Ayarlar arasında menü (Pano | Ayarlar); dişli düğmesi kalktı
 
 ### Eklendi
+- Windows kurulumu (`bin\kur.cmd`, `python -m src setup` / `remove`): program
+  kullanıcının kendi klasörüne kopyalanır, Başlat menüsüne ve "Yüklü uygulamalar"a
+  eklenir, yönetici izni istemez. Windows açılışında masaüstü penceresi ve pano tek
+  süreçte, konsolsuz başlar; Ayarlar'daki **Windows açılışında başlat** ile kapanır.
+  Kurulu programda pano yalnız sayfa açıkken taranır
 - Masaüstü penceresi (`python -m src overlay`, `bin\nobet-overlay.cmd`): her zaman
   üstte duran, yarı saydam, odağı almayan şerit. Durum sayılarını gösterir; izin
   bekleyen, seni bekleyen ve biten oturumda genişler. Hook günlüğünü izler, yerel

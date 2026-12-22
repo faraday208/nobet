@@ -38,6 +38,10 @@ DEFAULT_PORT = 8787
 #: Sayfanin betikle yenilenme araligi ile ayni.
 SCAN_INTERVAL = 10
 
+#: Istege bagli taramada son sayfadan bu kadar sonra durulur. Arka plandaki sekmenin
+#: zamanlayicisi dakikada bire dusebilir; pencere ondan genis.
+IDLE_SECONDS = 150
+
 MAX_BODY = 4096
 
 #: Dil secimini tasiyan cerez (betik yazar, sunucu okur).
@@ -79,12 +83,13 @@ class App:
 
     def __init__(self, scan_fn, probe_fn, remote_install_fn, local_install_fn,
                  hours=None, token=None, lang=None, settings=None, locked=None,
-                 settings_path=None):
+                 settings_path=None, desktop=None):
         """``settings``: dosyadan okunan ayarlar (verilmezse varsayilanlar).
 
         ``locked``: komut satiriyla kilitlenen ayarlar (``{"hours": 24}``);
         dosyadaki degeri ezer ve sayfadan degistirilemez. ``hours`` verilirse
-        ``locked["hours"]`` demektir.
+        ``locked["hours"]`` demektir. ``desktop``: Windows kurulumu; kuruluysa
+        ayarlar sayfasinda acilista baslatma secimi cikar.
         """
         self.scan_fn = scan_fn
         self.probe_fn = probe_fn
@@ -96,6 +101,10 @@ class App:
         if hours is not None:
             self.locked["hours"] = hours
         self.settings_path = settings_path
+        self.desktop = desktop
+        #: Surekli acik kurulu programda sayfa acik degilken taranmaz.
+        self.on_demand = False
+        self._seen = self._scanned = float("-inf")
         self._settings_lock = threading.Lock()  # es zamanli kaydetmeler sirayla
         self.lang = i18n.normalize(lang) or i18n.detect_default()
         self.token = token or secrets.token_hex(16)
@@ -126,6 +135,7 @@ class App:
             with self._lock:
                 self._rows, self._statuses = rows, statuses
                 self.last_cycle_ms = int((time.time() - started) * 1000)
+                self._scanned = time.monotonic()
             return self.last_cycle_ms
 
     def loop(self, interval=SCAN_INTERVAL, verbose=False):
@@ -134,6 +144,8 @@ class App:
             self._wake.clear()
             if self._stop.is_set():
                 break
+            if self.on_demand and time.monotonic() - self._seen > IDLE_SECONDS:
+                continue
             try:
                 ms = self.refresh()
                 if verbose:
@@ -156,7 +168,20 @@ class App:
         self._stop.set()
         self._wake.set()
 
+    def _touch(self):
+        """Sayfa istendi: istege bagli modda bayat bilgi gosterilmeden taranir."""
+        self._seen = time.monotonic()
+        if self.on_demand and self._seen - self._scanned > 3 * SCAN_INTERVAL:
+            self.changed()
+
+    def startup(self):
+        """Acilista baslatma secimi; program kurulu degilse ``None``."""
+        if self.desktop is None or not self.desktop.installed():
+            return None
+        return self.desktop.startup_enabled()
+
     def page(self, lang=None):
+        self._touch()
         with self._lock:
             rows, statuses = list(self._rows), list(self._statuses)
         current = self.values()
@@ -168,11 +193,12 @@ class App:
                                auto_mode=current["auto_sessions"])
 
     def settings_page(self, lang=None):
+        self._touch()
         with self._lock:
             rows, statuses = list(self._rows), list(self._statuses)
         return renderer.render_settings(
             self.values(), dict(self.locked), statuses, {"token": self.token},
-            i18n.normalize(lang) or self.lang, rows=rows)
+            i18n.normalize(lang) or self.lang, rows=rows, startup=self.startup())
 
     # ---- islemler: (HTTP durum kodu, govde) dondurur ----
     def ssh_aliases(self):
@@ -229,6 +255,12 @@ class App:
                                               min=err.get("min"), max=err.get("max"))
                                for key, err in errors.items()}}
             self.settings = saved
+            wanted = body.get("startup")
+            if type(wanted) is bool and self.startup() not in (None, wanted):
+                try:
+                    self.desktop.set_startup(wanted)
+                except OSError as exc:
+                    return 500, {"ok": False, "error": str(exc)[:200]}
         _log(i18n.text(self.lang, "log_settings"))
         self.changed()
         return 200, {"ok": True, "settings": dict(saved)}
@@ -380,9 +412,10 @@ def make_handler(app):
     return Handler
 
 
-def default_app(hours=None, lang=None, settings=None):
+def default_app(hours=None, lang=None, settings=None, fleet=None):
     """``hours``: ``--hours`` ile verildiyse kilitli pencere (``None`` ise ayar)."""
-    fleet = remote.Fleet()
+    from . import desktop  # o da bu modulu kullanir
+    fleet = fleet or remote.Fleet()
     app = App(
         scan_fn=fleet.scan,
         probe_fn=lambda alias: remote.probe(alias, hours=app.hours),
@@ -391,6 +424,7 @@ def default_app(hours=None, lang=None, settings=None):
         hours=hours,
         lang=lang,
         settings=settings,
+        desktop=desktop.Installation(),
     )
     return app
 

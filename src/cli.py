@@ -5,6 +5,8 @@
     python -m src --snapshot      yenilenmeyen surum (paylasmak icin)
     python -m src serve           yerel sunucu: pano + "PC ekle" butonu
     python -m src overlay         her zaman ustte duran kucuk pencere
+    python -m src setup           programi Windows'a kur (Baslat menusu, acilis)
+    python -m src remove          kurulu programi kaldir
     python -m src install         hook'u Claude Code ayarlarina kur
     python -m src uninstall       hook'u kaldir
     python -m src status          kurulum durumunu goster
@@ -105,7 +107,8 @@ def build_parser(lang=None):
                                      add_help=False)
     parser.add_argument("-h", "--help", action="help", help=t("cli_help_help"))
     parser.add_argument("command", nargs="?", default="dash",
-                        choices=["dash", "serve", "overlay", "install", "uninstall", "status"],
+                        choices=["dash", "serve", "overlay", "setup", "remove", "install",
+                                 "uninstall", "status"],
                         help=t("cli_help_command"))
     parser.add_argument("--out", default=DEFAULT_OUT, help=t("cli_help_out"))
     parser.add_argument("--hours", type=int, default=None, help=t("cli_help_hours"))
@@ -245,6 +248,10 @@ def main(argv=None):
     if args.command == "overlay":
         from . import overlay_window  # tkinter yalniz burada gerekir
         return overlay_window.run(args.hours, port=args.port, lang=lang)
+
+    if args.command in ("setup", "remove"):
+        from . import desktop
+        return desktop.setup(lang) if args.command == "setup" else desktop.remove_app(lang)
 
     if args.command == "install":
         print_install(lang, installer.install())

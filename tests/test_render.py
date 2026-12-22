@@ -1142,6 +1142,16 @@ class RenderSettingsTests(unittest.TestCase):
         self.assertNotIn('role="radiogroup"', page)
         self.assertNotIn("amber", self.page_without_style(page))
 
+    def test_startupChoice_onlyWhenInstalled(self):
+        self.assertNotIn('name="startup"', self.full())
+        for enabled in (True, False):
+            page = render.render_settings(self.VALUES, {}, self.HOSTS, {"token": "t"}, "tr",
+                                          startup=enabled)
+            box = re.search(r'<input type="checkbox" name="startup"[^>]*>', page).group(0)
+            self.assertEqual(enabled, " checked" in box)
+            self.assertIn("Windows açılışında başlat", page)
+        self.assertIn('"startup"', render.load_template("settings.js"))
+
     @staticmethod
     def page_without_style(page):
         return re.sub(r"<style>.*?</style>", "", page, flags=re.S)

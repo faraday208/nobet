@@ -518,3 +518,38 @@ class Fleet:
 
         rows.sort(key=sort_key)
         return rows, statuses
+
+
+class SharedScans:
+    """Ayni surecteki iki tarayicinin uzak sonuclari paylasmasi.
+
+    :attr:`writer` her seferinde baglanir ve sonucu birakir; :attr:`reader` yeterince
+    yeni sonuc varsa onu kullanir, SSH beklemez. Yerel taramayi etkilemez.
+    """
+
+    def __init__(self, max_age=30, **writer_args):
+        self.max_age = max_age
+        self._kept = {}  # takma ad -> (an, istek, satirlar, durum)
+        shared = self
+
+        class Writer(Fleet):
+            def _scan_host(self, host, hours, long_thresholds=None):
+                rows, status = super()._scan_host(host, hours, long_thresholds)
+                shared._kept[host["alias"]] = (time.monotonic(), (hours, long_thresholds),
+                                               [dict(r) for r in rows], dict(status))
+                return rows, status
+
+        class Reader(Fleet):
+            def _scan_host(self, host, hours, long_thresholds=None):
+                kept = shared._kept.get(host["alias"])
+                if (kept and kept[1] == (hours, long_thresholds)
+                        and time.monotonic() - kept[0] < shared.max_age):
+                    return [dict(r) for r in kept[2]], dict(kept[3])
+                return super()._scan_host(host, hours, long_thresholds)
+
+        self.writer, self.reader = Writer(**writer_args), Reader()
+        self.reader._down = self.writer._down  # erisilemeyen makineyi ikisi de atlasin
+
+    def forget(self, alias):
+        """Makinenin durumu degisti (hook kuruldu); eldeki sonuc bayat."""
+        self._kept.pop(alias, None)

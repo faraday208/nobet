@@ -12,6 +12,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -466,6 +467,75 @@ class ServerTests(unittest.TestCase):
 def bare_app(scan_fn=None):
     return server.App(scan_fn=scan_fn or (lambda h, long_thresholds=None: ([], [])), probe_fn=None,
                       remote_install_fn=None, local_install_fn=None, lang="tr")
+
+
+class FakeDesktop:
+    def __init__(self, installed=True, enabled=True):
+        self.is_installed, self.enabled, self.calls = installed, enabled, []
+
+    def installed(self):
+        return self.is_installed
+
+    def startup_enabled(self):
+        return self.enabled
+
+    def set_startup(self, value):
+        self.calls.append(value)
+        self.enabled = value
+
+
+class StartupChoiceTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.app = bare_app()
+        self.app.settings_path = os.path.join(self.dir, "s.json")
+
+    def test_installed_changesOnlyWhenDifferentAndNotInFile(self):
+        self.app.desktop = fake = FakeDesktop()
+        for value in (True, False, False, "evet"):
+            self.assertEqual(200, self.app.api_settings({"startup": value})[0])
+        self.assertEqual([False], fake.calls)
+        with open(self.app.settings_path, encoding="utf-8") as fh:
+            self.assertNotIn("startup", fh.read())
+        self.assertIn('name="startup"', self.app.settings_page())
+
+    def test_notInstalled_isIgnored(self):
+        self.app.desktop = fake = FakeDesktop(installed=False)
+        self.assertEqual(200, self.app.api_settings({"startup": False})[0])
+        self.assertEqual([], fake.calls)
+        self.assertNotIn('name="startup"', self.app.settings_page())
+
+    def test_registryError_isReported(self):
+        self.app.desktop = fake = FakeDesktop()
+        fake.set_startup = mock.Mock(side_effect=PermissionError("izin yok"))
+        code, body = self.app.api_settings({"startup": False})
+        self.assertEqual((500, False), (code, body["ok"]))
+
+
+class OnDemandTests(unittest.TestCase):
+    def test_page_scansFirstWhenStaleOnly(self):
+        calls = []
+        app = bare_app(lambda h, long_thresholds=None: (calls.append(1), ([], []))[1])
+        app.on_demand = True
+        app.page()
+        app.page()
+        self.assertEqual(1, len(calls))
+        app._scanned -= 4 * server.SCAN_INTERVAL
+        app.page()
+        self.assertEqual(2, len(calls))
+
+    def test_loop_restsWhileNobodyLooks(self):
+        app = bare_app()
+        app.on_demand = True
+        app.refresh = mock.Mock(side_effect=app.stop, return_value=1)
+        worker = threading.Thread(target=app.loop, args=(0.01,), daemon=True)
+        worker.start()
+        time.sleep(0.15)
+        self.assertEqual(0, app.refresh.call_count)
+        app._seen = time.monotonic()
+        worker.join(5)
+        self.assertEqual(1, app.refresh.call_count)
 
 
 class BindTests(unittest.TestCase):

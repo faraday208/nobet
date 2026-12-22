@@ -82,14 +82,18 @@ def shorten(text, limit=TITLE_LIMIT):
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
-def _single_instance():
+def single_instance(name="Local\\nobet-overlay"):
     """Ikinci kopyayi engelleyen adli kilit; zaten aciksa ``None``."""
     if not WINDOWS:
         return True
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateMutexW.restype = ctypes.c_void_p
-    handle = kernel.CreateMutexW(None, False, "Local\\nobet-overlay")
-    return None if ctypes.get_last_error() == 183 else handle  # ERROR_ALREADY_EXISTS
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel.CreateMutexW(None, False, name)
+    if ctypes.get_last_error() != 183:  # ERROR_ALREADY_EXISTS
+        return handle
+    kernel.CloseHandle(handle)  # acik kalirsa kilit, sahibi kapansa da yasar
+    return None
 
 
 def open_board(port, sid=None):
@@ -113,7 +117,8 @@ def open_board(port, sid=None):
 
 
 class Window:
-    def __init__(self, tk, feed, lang, port):
+    def __init__(self, tk, feed, lang, port, quit_key="ov_quit"):
+        self.quit_key = quit_key
         self.tk, self.feed, self.lang, self.port = tk, feed, lang, port
         self.tracker = overlay.Tracker()
         self.version = None
@@ -269,7 +274,7 @@ class Window:
             board = self._label(foot, self.t("ov_open"), COLORS["running"], 9)
             board.pack(side="left")
             self._click(board, lambda _e: open_board(self.port))
-            leave = self._label(foot, self.t("ov_quit"), MUTE, 9)
+            leave = self._label(foot, self.t(self.quit_key), MUTE, 9)
             leave.pack(side="right")
             self._click(leave, lambda _e: self.root.destroy())
 
@@ -318,9 +323,14 @@ class Window:
         save_position(*self.anchor)
 
 
-def run(hours=None, port=server.DEFAULT_PORT, lang=None):
+def run(hours=None, port=server.DEFAULT_PORT, lang=None, wait=0, quit_key="ov_quit",
+        fleet=None):
+    """``wait``: baska bir pencere aciksa cikmak yerine bu aralikla (sn) sirasini bekler."""
     lang = i18n.normalize(lang) or i18n.detect_default()
-    lock = _single_instance()
+    lock = single_instance()
+    while lock is None and wait:
+        time.sleep(wait)
+        lock = single_instance()
     if lock is None:
         print(i18n.text(lang, "cli_ov_running"))
         return 1
@@ -329,10 +339,10 @@ def run(hours=None, port=server.DEFAULT_PORT, lang=None):
             ctypes.windll.shcore.SetProcessDpiAwareness(1)  # yoksa yazi bulanik
         except (OSError, AttributeError):
             pass
-    feed = overlay.Feed(hours)
+    feed = overlay.Feed(hours, remote_fleet=fleet)
     try:
         import tkinter  # sunucusuz/ekransiz Linux'ta kurulu olmayabilir
-        window = Window(tkinter, feed, lang, port)
+        window = Window(tkinter, feed, lang, port, quit_key)
     except (ImportError, RuntimeError) as exc:
         print(i18n.text(lang, "cli_ov_no_display", error=exc))
         return 1

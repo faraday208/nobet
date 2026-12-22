@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 from src import install, remote, render, scan
 from tests.test_scan import assistant, write_jsonl
@@ -600,6 +601,45 @@ class FleetThresholdTests(unittest.TestCase):
         fleet.scan(6, host_list=[{"alias": "devbox", "python": "python3"}])
         self.assertEqual([6], calls)
         self.assertNotIn("'long'", captured["script"])
+
+
+class SharedScansTests(unittest.TestCase):
+    HOST = [{"alias": "devbox", "python": "python3"}]
+
+    def setUp(self):
+        self.calls = 0
+
+        def answer(alias, python, action, args, **kwargs):
+            self.calls += 1
+            return {"rows": [{"sid": "a", "idle_seconds": self.calls}], "hook": True}
+
+        patcher = unittest.mock.patch.object(remote, "run", answer)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.scans = remote.SharedScans(local_scan=lambda *a, **k: [], local_hook=lambda: True)
+        self.scans.reader.local_scan = lambda *a, **k: []
+
+    def test_reader_usesFreshResultWithoutConnecting(self):
+        self.scans.writer.scan(12, self.HOST)
+        rows, statuses = self.scans.reader.scan(12, self.HOST)
+        self.assertEqual((1, ["a"]), (self.calls, [r["sid"] for r in rows]))
+        self.assertTrue(statuses[1]["ok"])
+        rows[0]["sid"] = "bozuldu"
+        self.assertEqual("a", self.scans.reader.scan(12, self.HOST)[0][0]["sid"])
+        self.scans.writer.scan(12, self.HOST)  # yazan her zaman baglanir
+        self.assertEqual(2, self.calls)
+
+    def test_reader_connectsWhenOldDifferentOrForgotten(self):
+        self.scans.writer.scan(12, self.HOST)
+        self.scans.reader.scan(24, self.HOST)
+        self.assertEqual(2, self.calls)
+        self.scans.forget("devbox")
+        self.scans.reader.scan(12, self.HOST)
+        self.assertEqual(3, self.calls)
+        self.scans.writer.scan(12, self.HOST)
+        self.scans.max_age = 0
+        self.scans.reader.scan(12, self.HOST)
+        self.assertEqual(5, self.calls)
 
 
 if __name__ == "__main__":

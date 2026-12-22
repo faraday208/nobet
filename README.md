@@ -38,6 +38,8 @@ Günlük kullanım için:
 bin\nobet.cmd                # yerel sunucuyu başlatır, panoyu tarayıcıda açar
 ```
 
+Her açılışta kendiliğinden başlaması için [kur](#-windowsa-kurulum).
+
 Pano `http://127.0.0.1:8787` adresinde açılır ve kendini 10 saniyede bir yeniler.
 Sayfa baştan yüklenmez, yalnız içerik değişir: süzgeç ve kaydırma yerinde kalır,
 durumu değişen satır bir kez parlar. Sunucu kapanırsa üstte bilginin kaçta kaldığı
@@ -50,6 +52,25 @@ yazar.
   saniye saniye ilerler. Bağlamı %80'i geçen oturumun çubuğu kırmızı olur.
 - **Sol sütun:** menü, durumlar ve makineler. Bir durum ya da makine adına
   tıklayınca liste süzülür. "+ PC ekle" de buradadır (yalnız sunucu modu).
+
+## 💿 Windows'a kurulum
+
+`bin\kur.cmd` dosyasına çift tıkla (ya da `python -m src setup`). Yönetici izni
+istemez; Python 3.9+ kurulu olmalıdır (Microsoft Store sürümü olmaz).
+
+- Program `%LOCALAPPDATA%\Programs\Nobet` altına kopyalanır; repo klasörüne bağlı kalmaz.
+- Başlat menüsüne **Nöbet** gelir; tıklayınca pano açılır.
+- Windows açılışında masaüstü penceresi açılır, pano arka planda konsolsuz bekler.
+  Tarayıcı kendiliğinden açılmaz. **Ayarlar → Windows açılışında başlat** ile ya da
+  Görev Yöneticisi'nden kapatılır.
+- Pencere ile pano tek programdır: pencereye gelip **Nöbet'i kapat** dersen ikisi de kapanır.
+- Güncellemek için `bin\kur.cmd`'yi yeniden çalıştır; açılış seçimin korunur.
+- Kaldırmak için Windows Ayarları → Yüklü uygulamalar → Nöbet (ya da
+  `python -m src remove`). Ayarların ve uzak makine kaydın silinmez.
+
+Klondan açılmış bir Nöbet (`bin\nobet.cmd`, `bin\nobet-overlay.cmd`) çalışıyorsa kurulu
+program onu kapatmaz, kapanmasını bekleyip yerine geçer. Hatalar
+`%LOCALAPPDATA%\nobet\nobet.log` dosyasına yazılır.
 
 ## 🪟 Masaüstü penceresi
 
@@ -264,6 +285,7 @@ Sunucu senin SSH anahtarlarınla uzak komut tetiklediği için:
 | `python -m src --lang en` | Pano ve komut çıktılarının dili (`tr` / `en`); `serve` için çerez ve tarayıcı dili yoksa varsayılan |
 | `python -m src serve` | Yerel sunucu: pano + "PC ekle" + masaüstü bildirimi (`--port`, `--open`, `--verbose`) |
 | `python -m src overlay` | Her zaman üstte duran küçük pencere — bkz. [Masaüstü penceresi](#-masaüstü-penceresi) |
+| `python -m src setup` / `remove` | Programı Windows'a kurar / kaldırır — bkz. [Windows'a kurulum](#-windowsa-kurulum) |
 | `python -m src install` | Hook'u `settings.json`'a kurar — bkz. [Hook](#-hook) |
 | `python -m src uninstall` | Yalnızca kendi kurduğu girdileri kaldırır |
 | `python -m src status` | Kurulum durumunu gösterir (**Durum** satırı: tamam / kurulu değil / eksik) — bkz. [Hook](#-hook) |
@@ -285,6 +307,7 @@ src/
   server.py     yerel sunucu: pano, ayarlar sayfası, "PC ekle" API'si (yalnızca 127.0.0.1)
   overlay.py    masaüstü penceresinin mantığı: anlık durum, hangi değişim gösterilir
   overlay_window.py  pencerenin kendisi (tkinter)
+  desktop.py    Windows kurulumu, açılış kaydı ve kurulu programın kendisi
   settings.py   kullanıcı ayarları: varsayılanlar, aralıklar, doğrulama, okuma/yazma
   install.py    settings.json hook kurulumu
   cli.py        komut satırı

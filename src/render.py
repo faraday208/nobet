@@ -868,8 +868,8 @@ def _set_locked_note(lang, locked, key):
     return '<p class="set-note">%s</p>' % _t(lang, "set_locked", flag=flag)
 
 
-def _settings_sections(values, locked, lang):
-    """Form bolumleri: Gorunum, Uyarilar, Bildirimler, Tarama."""
+def _settings_sections(values, locked, lang, startup=None):
+    """Form bolumleri: Gorunum, Uyarilar, Bildirimler, Tarama ve (kuruluysa) Baslangic."""
     # ---- Gorunum ----
     chosen = values["auto_sessions"]
     if chosen not in prefs.AUTO_CHOICES:
@@ -923,16 +923,27 @@ def _settings_sections(values, locked, lang):
                         _set_locked_note(lang, locked, "hours"))
     scanning = ('<section class="set-section" aria-labelledby="set-scan">'
                 '<h2 id="set-scan">%s</h2>%s</section>' % (_t(lang, "set_scan"), scan_row))
-    return view + alerts + notify + scanning
+
+    # ---- Baslangic: secim ayar dosyasinda degil Windows'ta durur ----
+    starting = "" if startup is None else (
+        '<section class="set-section" aria-labelledby="set-startup">'
+        '<h2 id="set-startup">%s</h2><div class="set-group">'
+        '<div class="set-checks"><label class="set-check"><input type="checkbox" name="startup"'
+        ' aria-describedby="help-startup"%s><span>%s</span></label></div>'
+        '<p class="set-help set-desc" id="help-startup">%s</p></div></section>'
+        % (_t(lang, "set_startup"), " checked" if startup else "",
+           _t(lang, "set_startup_label"), _t(lang, "set_startup_help")))
+    return view + alerts + notify + scanning + starting
 
 
-def render_settings(values, locked, hosts, server, lang="tr", rows=None):
+def render_settings(values, locked, hosts, server, lang="tr", rows=None, startup=None):
     """Ayarlar sayfasi (yalnizca sunucu modu).
 
     ``values``: gecerli ayarlar (kilitliler komut satiri degeriyle), ``locked``:
     komut satiriyla verilmis anahtarlar (``{"hours": 24}``), ``hosts``: Makineler
     bolumu icin makine durumlari, ``server``: ``{"token": ...}``, ``rows``: panodaki
-    oturum satirlari (makine sayilari otomatik oturum moduna gore panoyla ayni olur).
+    oturum satirlari (makine sayilari otomatik oturum moduna gore panoyla ayni olur),
+    ``startup``: Windows acilisinda baslar mi (``None``: program kurulu degil).
     """
     lang = i18n.normalize(lang) or i18n.DEFAULT
     locked = locked or {}
@@ -964,7 +975,7 @@ def render_settings(values, locked, hosts, server, lang="tr", rows=None):
         "NAV": _main_nav(lang, "settings"),
         "LANG_SWITCH": _lang_switch(lang),
         "PAGE_TITLE": _t(lang, "set_title"),
-        "SECTIONS": _settings_sections(values, locked, lang),
+        "SECTIONS": _settings_sections(values, locked, lang, startup),
         "BTN_DEFAULTS": _t(lang, "set_defaults"),
         "MACHINES": render_hosts(hosts, True, lang, host_rows, intro),
         "BTN_DISCARD": _t(lang, "set_discard"),

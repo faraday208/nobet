@@ -6,7 +6,7 @@
   var T = C.T;
   var DEFAULTS = window.NOBET_DEFAULTS || {};
   var KEYS = ["auto_sessions", "long_shell_min", "long_workflow_min",
-              "notify_permission", "notify_waiting", "hours"];
+              "notify_permission", "notify_waiting", "hours", "startup"];
   var CLOSE_MS = 2000;
 
   var form = document.getElementById("settings-form");
