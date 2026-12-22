@@ -32,7 +32,8 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 ### Eklendi
 - Otomatik testler (GitHub Actions): Windows, Linux ve macOS; Python 3.9 ve 3.14
 - İngilizce README; Türkçesi `README.tr.md` dosyasına taşındı. İkisine de uydurma
-  oturumlarla çekilmiş ekran görüntüleri eklendi (`docs/screenshots/`)
+  oturumlarla çekilmiş ekran görüntüleri ve kısa bir canlandırma eklendi
+  (`docs/screenshots/`)
 - Windows kurulumu (`bin\kur.cmd`, `python -m src setup` / `remove`): program
   kullanıcının kendi klasörüne kopyalanır, Başlat menüsüne ve "Yüklü uygulamalar"a
   eklenir, yönetici izni istemez. Windows açılışında masaüstü penceresi ve pano tek

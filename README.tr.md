@@ -6,9 +6,9 @@
 
 Aynı anda açık Claude Code oturumlarını tek ekranda gösteren pano.
 
-![Nöbet panosu: üstte bekleyen iki oturum, altında çalışan, biten ve boştaki oturumlar ortak saat ekseninde](docs/screenshots/board-tr.png)
+<img src="docs/screenshots/demo-tr.gif" width="560" alt="Tanıtım: bir oturum izin isteyince üstteki küçük pencere açılıyor, üstüne gelince bütün oturumlar listeleniyor, tıklayınca pano açılıyor, izin verilince pencere yeniden küçülüyor">
 
-*Görüntülerdeki oturumlar uydurmadır.*
+*Görüntülerdeki oturumlar uydurmadır; canlandırmadaki video oynatıcı ve terminal çizimdir.*
 
 ## 📋 Proje Özeti
 
@@ -50,6 +50,8 @@ bin\nobet.cmd                # yerel sunucuyu başlatır, panoyu tarayıcıda a�
 ```
 
 Her açılışta kendiliğinden başlaması için [kur](#-windowsa-kurulum).
+
+![Nöbet panosu: üstte bekleyen iki oturum, altında çalışan, biten ve boştaki oturumlar ortak saat ekseninde](docs/screenshots/board-tr.png)
 
 Pano `http://127.0.0.1:8787` adresinde açılır ve kendini 10 saniyede bir yeniler.
 Sayfa baştan yüklenmez, yalnız içerik değişir: süzgeç ve kaydırma yerinde kalır,

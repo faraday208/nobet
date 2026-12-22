@@ -8,9 +8,9 @@
 session is working, which one finished and which one has been waiting for your permission for ten minutes. Nöbet
 answers that at a glance. (*Nöbet* is Turkish for "keeping watch".)
 
-![The Nöbet board: two sessions waiting at the top, then the running, finished and idle ones on a shared time axis](docs/screenshots/board-en.png)
+<img src="docs/screenshots/demo-en.gif" width="560" alt="Demo: a session needs permission, the small window at the top opens, hovering lists all sessions, a click opens the board, and the strip shrinks again once permission is given">
 
-*The sessions in the screenshots are made up.*
+*The sessions in the animation and the screenshots are made up; the video player and the terminal are drawings.*
 
 It reads the files Claude Code already writes on your computer. It does not wrap your sessions, does not run an agent
 and **uses no tokens**. It is plain Python with **no dependencies**.
@@ -24,6 +24,8 @@ and **uses no tokens**. It is plain Python with **no dependencies**.
 - **Other machines over SSH.** Sessions on a remote box show up on the same board.
 - **Long-running task hints** for background shells, subagents and workflows.
 - English and Turkish, light and dark theme.
+
+![The Nöbet board: two sessions waiting at the top, then the running, finished and idle ones on a shared time axis](docs/screenshots/board-en.png)
 
 ![The desktop window, opened: status, title, project and time of each session](docs/screenshots/window-en.png)
 

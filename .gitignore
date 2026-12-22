@@ -19,6 +19,7 @@
 !/docs/screenshots/
 /docs/screenshots/*
 !/docs/screenshots/*.png
+!/docs/screenshots/*.gif
 
 # Acilan klasorlerin icinde de gizli bilgi, gunluk ve oturum kaydi girmez
 .env*
