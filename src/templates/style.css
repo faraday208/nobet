@@ -268,7 +268,7 @@ table { width: 100%; border-collapse: separate; border-spacing: 0; }
 .sessions tbody tr:hover td { background: var(--hover); }
 .sessions tr > :first-child { padding-left: 18px; }
 .sessions tr > :last-child { padding-right: 18px; }
-.c-state { width: 142px; }
+.c-state { width: 164px; }
 .c-proj { width: 146px; }
 .c-pulse { width: 26%; }
 .c-ctx { width: 72px; }
@@ -465,7 +465,7 @@ tr:hover .p-note, tr:target .p-note { opacity: 1; }
 @media (max-width: 1239px) {
   .c-proj { display: none; }
   .t-meta { display: flex; }
-  .c-state { width: 132px; }
+  .c-state { width: 160px; }
 }
 
 /* ---- sol sutun ust cubuga katlanir ---- */
