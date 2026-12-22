@@ -6,6 +6,8 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 
 ## [Yayımlanmamış]
 
+## [0.2.0] - 2026-12-22
+
 ### Değişti
 - Pano sıfırdan tasarlandı: her oturum ortak saat ekseninde bir şerit, çubuklar
   transcript'in zaman damgalarından gelir (tarama kayıtlarına `pulse` alanı eklendi,
@@ -28,6 +30,7 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
   "eksik" (bazı olaylar kurulu) olarak ayrıldı; iki modda da aynı
 
 ### Eklendi
+- Otomatik testler (GitHub Actions): Windows, Linux ve macOS; Python 3.9 ve 3.14
 - İngilizce README; Türkçesi `README.tr.md` dosyasına taşındı. İkisine de uydurma
   oturumlarla çekilmiş ekran görüntüleri eklendi (`docs/screenshots/`)
 - Windows kurulumu (`bin\kur.cmd`, `python -m src setup` / `remove`): program

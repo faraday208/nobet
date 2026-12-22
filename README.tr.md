@@ -2,6 +2,8 @@
 
 # Nöbet
 
+[![tests](https://github.com/faraday208/nobet/actions/workflows/tests.yml/badge.svg)](https://github.com/faraday208/nobet/actions/workflows/tests.yml)
+
 Aynı anda açık Claude Code oturumlarını tek ekranda gösteren pano.
 
 ![Nöbet panosu: üstte bekleyen iki oturum, altında çalışan, biten ve boştaki oturumlar ortak saat ekseninde](docs/screenshots/board-tr.png)
@@ -28,6 +30,9 @@ seni bekliyor, bitirdi, kapandı…) görünür kılar ve kurulumu isteğe bağl
 Ayrıntı: [Hook](#-hook).
 
 ## 🚀 Quick Start
+
+Python 3.9 ya da üstü gerekir. Linux ve macOS'ta komut genellikle `python3`'tür: bu
+sayfada `python` yazan yere `python3` yaz.
 
 ```bash
 git clone https://github.com/faraday208/nobet.git
@@ -390,7 +395,8 @@ zararsızdır: oturum başına son olay kullanılır.
 - Python 3.9+ — **sıfır bağımlılık**, yalnızca standart kütüphane
 - PowerShell (hook script'i, Windows); Python hook'u diğer makinelerde
 - OpenSSH istemcisi (uzak makineler için; Windows'ta yerleşik)
-- Testler: `unittest`
+- Testler: `unittest`; GitHub Actions her değişiklikte Windows, Linux ve macOS'ta
+  koşar. macOS'ta yalnız bu testler koştu, elle denenmedi
 
 ## 🧪 Test
 

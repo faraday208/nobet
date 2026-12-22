@@ -2,6 +2,8 @@
 
 # Nöbet
 
+[![tests](https://github.com/faraday208/nobet/actions/workflows/tests.yml/badge.svg)](https://github.com/faraday208/nobet/actions/workflows/tests.yml)
+
 **See every open Claude Code session on one screen.** With five or six terminals open it gets hard to tell which
 session is working, which one finished and which one has been waiting for your permission for ten minutes. Nöbet
 answers that at a glance. (*Nöbet* is Turkish for "keeping watch".)
@@ -27,7 +29,8 @@ and **uses no tokens**. It is plain Python with **no dependencies**.
 
 ## Quick start
 
-You need Python 3.9 or newer.
+You need Python 3.9 or newer. On Linux and macOS the command is usually `python3`: write `python3` wherever this page
+says `python`.
 
 ```bash
 git clone https://github.com/faraday208/nobet.git
@@ -84,7 +87,8 @@ saves it.
 
 ## Good to know
 
-- The desktop window and the installer are for Windows. The board itself is plain Python and a browser page.
+- The desktop window and the installer are for Windows. The board itself is plain Python and a browser page; it is used
+  on Windows and Linux. On macOS only the automated tests run, nobody has used it there yet.
 - Claude Code sends its permission notification about 6 seconds late, so Nöbet hears about it then.
 - A session can show as "running" on the board for up to 45 seconds after it finishes.
 - If a terminal is killed, Claude Code sends no closing event and the session shows as "idle".
