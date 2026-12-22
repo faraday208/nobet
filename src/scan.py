@@ -67,7 +67,7 @@ def events_path():
 
 
 def _tail(path, limit):
-    """Dosyanin son ``limit`` satiri. Okunamayan dosya bos liste doner.
+    """Dosyanin son ``limit`` satiri (``None``: hepsi). Okunamayan dosya bos liste doner.
 
     ``utf-8-sig``: Windows PowerShell 5.1'in ``Add-Content -Encoding utf8``'i yeni
     dosyanin basina BOM yazar; duz ``utf-8`` ile ilk satir JSON olarak okunamaz.
@@ -77,7 +77,7 @@ def _tail(path, limit):
             lines = fh.readlines()
     except OSError:
         return []
-    return lines[-limit:] if len(lines) > limit else lines
+    return lines[-limit:] if limit and len(lines) > limit else lines
 
 
 def read_events(path=None):
@@ -241,6 +241,32 @@ def _clip(text):
     return " ".join(str(text).split())[:DESC_LIMIT]
 
 
+#: Hareket seridi: tarama penceresi bu kadar esit dilime bolunur.
+PULSE_SLOTS = 144
+
+#: Dilimdeki kayit sayisi -> seviye esikleri (0 bos, 4 en yogun).
+_PULSE_STEPS = (1, 3, 8, 20)
+
+#: Ayristirilmayan eski satirlardan yalniz mesaj saatini okumak icin.
+_STAMP_RE = re.compile(r'"timestamp":\s*"([^"]{10,40})"')
+_MESSAGE_RE = re.compile(r'"type":\s*"(?:user|assistant)"')
+
+
+def _pulse(stamps, start, now):
+    """Zaman damgalari -> dilim basina ``0``-``4`` seviye, orn. ``"0012…"``.
+
+    Metin olarak tasinir: uzaktan gelen kayitta tek desenle dogrulanir.
+    """
+    counts = [0] * PULSE_SLOTS
+    width = max(1.0, now - start) / PULSE_SLOTS
+    for stamp in stamps:
+        at = _epoch(stamp)
+        if at is None or at < start or at > now + 60:
+            continue
+        counts[min(PULSE_SLOTS - 1, int((at - start) / width))] += 1
+    return "".join(str(sum(n >= step for step in _PULSE_STEPS)) for n in counts)
+
+
 def _parse_transcript(path):
     """Bir transcript dosyasindan ilgilendigimiz alanlari toplar."""
     out = {
@@ -262,8 +288,16 @@ def _parse_transcript(path):
     pending = {}
     # tool_use kimligi -> description (arka plan isinin ne oldugunu soylemek icin).
     descriptions = {}
+    lines = _tail(path, None)
+    stamps = []  # hareket seridi icin mesaj saatleri
+    # Kuyruk disinda kalan satirlar ayristirilmaz ama saatleri sayilir; yoksa uzun
+    # oturumun seridi basta bos gorunurdu.
+    for line in lines[:-TAIL_LINES]:
+        found = _STAMP_RE.search(line)
+        if found and _MESSAGE_RE.search(line):
+            stamps.append(found.group(1))
 
-    for line in _tail(path, TAIL_LINES):
+    for line in lines[-TAIL_LINES:]:
         try:
             entry = json.loads(line)
         except ValueError:
@@ -275,6 +309,8 @@ def _parse_transcript(path):
                 out["entrypoint"] = ep[:40]
 
         kind = entry.get("type")
+        if kind in ("user", "assistant"):
+            stamps.append(entry.get("timestamp"))
         if kind in ("user", "attachment", "queue-operation"):
             results = _tool_results(entry) if kind == "user" else []
             if results:
@@ -336,6 +372,7 @@ def _parse_transcript(path):
                             pending.pop(args.get("task_id") or args.get("shell_id"), None)
 
     out["background"] = len(pending)
+    out["_stamps"] = stamps
     out["_bg"] = [dict(v, id=k) for k, v in pending.items()]
     return out
 
@@ -434,6 +471,7 @@ def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None, long_thresholds=None):
 
         rec = dict(parsed)
         bg = rec.pop("_bg", [])  # uzaga/render'a gitmez
+        rec["pulse"] = _pulse(rec.pop("_stamps", []), cutoff, now)
         if rec["background"] and idle_seconds < BACKGROUND_MAX_SECONDS:
             rec.update(_long_tasks(bg, now, limits))
         else:

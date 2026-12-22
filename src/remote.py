@@ -14,6 +14,7 @@ kirpar; ``render`` zaten her alani HTML olarak kacar.
 import concurrent.futures
 import json
 import os
+import re
 import socket
 import subprocess
 import time
@@ -327,6 +328,8 @@ _TEXT_FIELDS = ("sid", "short", "project", "cwd", "title", "last_prompt",
                 "branch", "mode", "last_tool", "state_label", "bg_long_desc",
                 "bg_long_id", "entrypoint", "event")
 
+_PULSE_RE = re.compile(r"[0-4]{%d}\Z" % scan.PULSE_SLOTS)
+
 
 #: Uzaktan gelen tamsayilarin ust siniri. Epoch olarak 2286 yili; Windows'ta
 #: ``time.localtime`` 3000 yilindan sonrasinda OSError atar, sayfa cizilemez.
@@ -359,6 +362,8 @@ def sanitize(row, host):
     tools = row.get("tools") if isinstance(row.get("tools"), dict) else {}
     out["tools"] = {str(name)[:40]: _to_int(count)
                     for name, count in list(tools.items())[:6]}
+    pulse = row.get("pulse")
+    out["pulse"] = pulse if isinstance(pulse, str) and _PULSE_RE.match(pulse) else ""
     out["origin"] = scan.origin_of(out["entrypoint"])  # uzaktan gelene guvenilmez
     out["host"] = host
     return out

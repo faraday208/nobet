@@ -13,26 +13,21 @@
 </style>
 </head>
 <body>
-<header class="topbar">
-  <h1 class="brand">{{LOGO}}Nöbet</h1>
+<aside class="rail">
+  <div class="brand">{{LOGO}}Nöbet</div>
   {{NAV}}
-  {{CLOCK}}
-  <div class="topbar-end">{{TOPBAR_RIGHT}}</div>
-  {{LANG_SWITCH}}
-</header>
-<p class="stale" id="stale" role="status" hidden></p>
-<main>
-  {{SUMMARY}}
+  <div class="views" data-live="views">{{VIEWS}}</div>
+  <div class="rail-foot">{{RAIL_FOOT}}</div>
+</aside>
+<main data-live="main">
+  <div class="lead">{{SUMMARY}}<p class="clock">{{CLOCK}}</p></div>
   {{NOTES}}
   {{NOTICE}}
-  <section class="surface">
-  {{TOOLBAR}}
   {{SESSIONS}}
-  </section>
   {{AUTO}}
-  {{HOSTS}}
   <p class="foot">{{FOOTNOTE}}</p>
 </main>
+<p class="stale" id="stale" role="status" hidden></p>
 {{DIALOG}}
 {{SCRIPT}}
 </body>

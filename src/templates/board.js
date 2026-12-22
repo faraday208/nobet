@@ -7,10 +7,10 @@
   var actions = C.actions;
   var REFRESH_MS = 10000;
 
-  // Filtre: durum sekmeleri + makine secici. Secim sessionStorage'da tutulur,
+  // Filtre: sol sutundaki durum ve makine dugmeleri. Secim sessionStorage'da tutulur,
   // sayfa her yenilendiginde geri uygulanir.
   var FILTER_KEY = "nobet-filter";
-  var tabs, hostSelect, rows, emptyNote; // icerik her yenilendiginde yeniden bulunur
+  var tabs, hosts, rows, emptyNote; // icerik her yenilendiginde yeniden bulunur
   var filter = { group: "all", host: "" };
 
   function loadFilter() {
@@ -36,42 +36,68 @@
       row.hidden = !ok;
       if (ok) { shown += 1; }
     }
-    for (var j = 0; j < tabs.length; j += 1) {
-      tabs[j].setAttribute("aria-pressed",
-        tabs[j].getAttribute("data-filter") === filter.group ? "true" : "false");
-    }
+    press(tabs, "data-filter", filter.group);
+    press(hosts, "data-host-filter", filter.host);
     if (emptyNote) { emptyNote.hidden = shown > 0 || rows.length === 0; }
+  }
+
+  function values(buttons, name) {
+    return Array.prototype.map.call(buttons, function (b) { return b.getAttribute(name); });
+  }
+
+  function press(buttons, name, value) {
+    Array.prototype.forEach.call(buttons, function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute(name) === value ? "true" : "false");
+    });
+  }
+
+  function onPick(buttons, name, key) {
+    Array.prototype.forEach.call(buttons, function (b) {
+      b.addEventListener("click", function () {
+        filter[key] = b.getAttribute(name);
+        saveFilter();
+        applyFilter();
+      });
+    });
   }
 
   function setupFilter() {
     tabs = document.querySelectorAll("[data-filter]");
-    hostSelect = document.getElementById("host-filter");
+    hosts = document.querySelectorAll("[data-host-filter]");
     rows = document.querySelectorAll("#sessions tr[data-group]");
     emptyNote = document.getElementById("filter-empty");
     if (!tabs.length) { return; }
     loadFilter();
-    var groups = Array.prototype.map.call(tabs, function (t) { return t.getAttribute("data-filter"); });
-    if (groups.indexOf(filter.group) < 0) { filter.group = "all"; }
-    if (hostSelect) {
-      var known = Array.prototype.map.call(hostSelect.options, function (o) { return o.value; });
-      if (known.indexOf(filter.host) < 0) { filter.host = ""; }
-      hostSelect.value = filter.host;
-      hostSelect.addEventListener("change", function () {
-        filter.host = hostSelect.value;
-        saveFilter();
-        applyFilter();
-      });
-    } else {
-      filter.host = "";
-    }
-    for (var t = 0; t < tabs.length; t += 1) {
-      tabs[t].addEventListener("click", function (event) {
-        filter.group = event.currentTarget.getAttribute("data-filter");
-        saveFilter();
-        applyFilter();
-      });
-    }
+    if (values(tabs, "data-filter").indexOf(filter.group) < 0) { filter.group = "all"; }
+    if (values(hosts, "data-host-filter").indexOf(filter.host) < 0) { filter.host = ""; }
+    onPick(tabs, "data-filter", "group");
+    onPick(hosts, "data-host-filter", "host");
     applyFilter();
+  }
+
+  // ---- bekleme sayaci ----
+  // Bekleyen seritteki sure saniye saniye ilerler (betik yoksa "7 dk" kalir).
+  var waits = [];
+  var waitBase = 0;
+
+  function two(n) { return ("0" + n).slice(-2); }
+
+  function tick() {
+    var gone = Math.floor((performance.now() - waitBase) / 1000);
+    waits.forEach(function (w) {
+      var s = w.from + gone;
+      var h = Math.floor(s / 3600);
+      var m = Math.floor(s / 60) % 60;
+      w.el.textContent = (h ? h + ":" + two(m) : m) + ":" + two(s % 60);
+    });
+  }
+
+  function setupWaits() {
+    waitBase = performance.now();
+    waits = Array.prototype.map.call(document.querySelectorAll("[data-wait]"), function (el) {
+      return { el: el, from: Number(el.getAttribute("data-wait")) || 0 };
+    });
+    tick();
   }
 
   // ---- otomatik oturumlar bolumu ----
@@ -207,7 +233,7 @@
   }
 
   // ---- yenileme ----
-  // Sayfa bastan yuklenmez: yeni surum arka planda alinir, yalnizca <main> degisir.
+  // Sayfa bastan yuklenmez: yeni surum arka planda alinir, yalnizca [data-live] bolgeleri degisir.
   // Kaydirma, odak ve filtre yerinde kalir; ekran titremez.
   var FETCH_MS = 8000;
   var stale = document.getElementById("stale");
@@ -215,7 +241,7 @@
   var lastGood = new Date();
 
   function clockText(date) {
-    return ("0" + date.getHours()).slice(-2) + ":" + ("0" + date.getMinutes()).slice(-2);
+    return two(date.getHours()) + ":" + two(date.getMinutes());
   }
 
   function states() {
@@ -226,25 +252,42 @@
     return out;
   }
 
-  // Kullanici metin seciyorsa ya da makine secicisi aciksa icerik altindan cekilmez.
+  // Kullanici metin seciyorsa icerik altindan cekilmez.
   function reading() {
     if (!document.hasFocus()) { return false; }
     var selection = window.getSelection();
-    return (selection && !selection.isCollapsed) ||
-      (hostSelect && document.activeElement === hostSelect);
+    return selection && !selection.isCollapsed;
   }
 
   // Odaktaki ogenin yeni icerikteki karsiligini bulan secici.
   function focusKey() {
     var el = document.activeElement;
-    if (!el || !el.closest("main")) { return ""; }
+    if (!el || !el.closest("[data-live]")) { return ""; }
     if (el.id) { return "#" + el.id; }
     if (el.hasAttribute("data-filter")) { return '[data-filter="' + el.getAttribute("data-filter") + '"]'; }
+    if (el.hasAttribute("data-host-filter")) {
+      return '[data-host-filter="' + CSS.escape(el.getAttribute("data-host-filter")) + '"]';
+    }
     if (el.hasAttribute("data-alias")) {
       return '[data-action="' + el.getAttribute("data-action") + '"][data-alias="' +
         el.getAttribute("data-alias") + '"]';
     }
+    if (el.hasAttribute("data-action")) { return '[data-action="' + el.getAttribute("data-action") + '"]'; }
     return el.tagName === "SUMMARY" ? "#otomatik > summary" : "";
+  }
+
+  // Durum degisince seritler yeni yerlerine kayar; yalniz o an ad verilir.
+  function nameRows(on) {
+    Array.prototype.forEach.call(rows || [], function (row, i) {
+      row.style.viewTransitionName = on ? "row-" + CSS.escape(row.getAttribute("data-sid") || i) : "";
+    });
+  }
+
+  function moves(next, before) {
+    var after = next.querySelectorAll("#sessions tr[data-group]");
+    return Array.prototype.some.call(after, function (row) {
+      return before[row.getAttribute("data-sid")] !== row.getAttribute("data-state");
+    }) || after.length !== Object.keys(before).length;
   }
 
   function swap(markup) {
@@ -258,15 +301,27 @@
       return;
     }
     var before = states();
+    var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (document.startViewTransition && !still && moves(next, before)) {
+      nameRows(true);
+      document.startViewTransition(function () { paint(next, before); nameRows(true); })
+        .finished.then(function () { nameRows(false); }, function () { nameRows(false); });
+    } else {
+      paint(next, before);
+    }
+  }
+
+  function paint(next, before) {
     var focus = focusKey();
-    document.querySelector("main").innerHTML = main.innerHTML;
+    Array.prototype.forEach.call(document.querySelectorAll("[data-live]"), function (area) {
+      var fresh = next.querySelector('[data-live="' + area.getAttribute("data-live") + '"]');
+      if (fresh) { area.innerHTML = fresh.innerHTML; }
+    });
     document.title = next.title;
     document.getElementById("favicon").href = next.getElementById("favicon").href;
-    var clock = document.querySelector(".clock");
-    var newClock = next.querySelector(".clock");
-    if (clock && newClock) { clock.textContent = newClock.textContent; }
     setupFilter();
     setupAuto();
+    setupWaits();
     Array.prototype.forEach.call(rows, function (row) {
       if (before[row.getAttribute("data-sid")] !== row.getAttribute("data-state")) {
         row.classList.add("is-new");
@@ -302,6 +357,8 @@
 
   setupFilter();
   setupAuto();
+  setupWaits();
+  setInterval(tick, 1000);
   setInterval(refresh, REFRESH_MS);
   // Sekmeye gecildigi an guncel cevap gorunsun.
   document.addEventListener("visibilitychange", function () {

@@ -12,14 +12,14 @@
 </style>
 </head>
 <body class="page-settings">
-<header class="topbar">
+<aside class="rail">
   <div class="brand"><a class="brand-link" href="/">{{LOGO}}Nöbet</a></div>
   {{NAV}}
-  {{LANG_SWITCH}}
-</header>
+  <div class="rail-foot">{{LANG_SWITCH}}</div>
+</aside>
 <main>
   <h1 class="set-title">{{PAGE_TITLE}}</h1>
-  <form class="surface" id="settings-form" novalidate>
+  <form class="set-form" id="settings-form" novalidate>
     {{SECTIONS}}
     <div class="set-form-end">
       <button type="button" class="btn" id="set-defaults">{{BTN_DEFAULTS}}</button>

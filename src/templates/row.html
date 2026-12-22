@@ -1,8 +1,8 @@
 <tr id="s-{{SID}}" class="s-{{TONE}}" data-group="{{GROUP}}" data-host="{{HOST_ATTR}}" data-sid="{{SID}}" data-state="{{STATE}}"{{NOTIFY}}>
-  <td class="c-state">{{BADGE}}<span class="age-m">{{AGE}}</span></td>
-  <td class="c-title"><span class="t-line"><strong class="t-title">{{TITLE}}</strong>{{TAGS}}</span><span class="t-line t-second"><span class="t-task">{{PROMPT}}</span><span class="t-id sid">{{SHORT}}</span></span><span class="t-meta">{{META}}</span></td>
+  <td class="c-state">{{BADGE}}</td>
+  <td class="c-title"><strong class="t-title">{{TITLE}}</strong><span class="t-task">{{PROMPT}}</span>{{TAGS}}<span class="t-meta">{{META}}</span></td>
   <td class="c-proj"><span class="two">{{PROJECT}}</span><span class="two-sub">{{WHERE}}</span></td>
-  <td class="c-act"><span class="two">{{MESSAGES}}</span><span class="two-sub">{{TOOLS}}</span></td>
-  <td class="c-ctx"><span class="ctx{{CTX_CLASS}}" title="{{CTX_TITLE}}"><span class="ctx-bar"><i style="width:{{PCT}}%"></i></span><span class="ctx-num">{{TOKENS}} · {{PCT_LABEL}}</span></span></td>
-  <td class="c-idle num">{{AGE}}</td>
+  <td class="c-pulse"><div class="pulse" title="{{ACTIVITY}}">{{PULSE}}</div><span class="p-note">{{ACTIVITY}}</span></td>
+  <td class="c-ctx"><span class="ctx{{CTX_CLASS}}" title="{{CTX_TITLE}}"><span class="ctx-num">{{PCT_LABEL}}</span><span class="ctx-bar"><i style="width:{{PCT}}%"></i></span></span></td>
+  <td class="c-idle num"><span class="age"{{WAIT}}>{{AGE}}</span></td>
 </tr>

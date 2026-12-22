@@ -7,15 +7,19 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 ## [Yayımlanmamış]
 
 ### Değişti
-- Pano yenilendi: üstte cevap cümlesi ("2 oturum seni bekliyor") ve en uzun bekleyen;
-  ayrı "Seni bekleyenler" şeridi kalktı, bekleyenler tablonun en üstünde sarı zeminli
-  satırlar. Makine ve Mesaj sütunları Proje ve yeni Etkinlik sütununa taşındı, satırlar
-  iki kata indi; oturum kimliği satırın üstüne gelince görünür. Bağlamı %80'i geçen
-  oturumun çubuğu kırmızı
+- Pano sıfırdan tasarlandı: her oturum ortak saat ekseninde bir şerit, çubuklar
+  transcript'in zaman damgalarından gelir (tarama kayıtlarına `pulse` alanı eklendi,
+  uzak makineler dahil). Üstte cevap cümlesi ("2 oturum seni bekliyor"); bekleyenler en
+  üstte amber tonlu, bekleme süresi saniye saniye ilerler. Mesaj ve araç sayıları,
+  oturum kimliği şeridin üstüne gelince görünür. Bağlamı %80'i geçen oturumun çubuğu kırmızı
+- Üst çubuğun yerini sol sütun aldı: menü, durum ve makine süzgeçleri, bildirim ve dil.
+  Makineler tablosu ve "Kaldır" yalnız Ayarlar'da
+- Renkler masaüstü penceresiyle aynı aileden (yumuşak lacivert / açık slate); bekleyen
+  oturum varken favicon'un tamamı amber
 - Sunucu modunda sayfa baştan yüklenmeden yenilenir: süzgeç, odak ve kaydırma korunur,
   durumu değişen satır bir kez parlar; sunucu yanıt vermezse bilginin saati yazar
-- Ayarlar tek panelde, geniş ekranda bölüm adları solda; telefonda üst çubuk kısaldı
-- Pano ile Ayarlar arasında üst menü (Pano | Ayarlar); dişli düğmesi kalktı
+- Ayarlar tek panelde, geniş ekranda bölüm adları solda
+- Pano ile Ayarlar arasında menü (Pano | Ayarlar); dişli düğmesi kalktı
 
 ### Eklendi
 - Masaüstü penceresi (`python -m src overlay`, `bin\nobet-overlay.cmd`): her zaman
@@ -23,12 +27,12 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
   bekleyen, seni bekleyen ve biten oturumda genişler. Hook günlüğünü izler, yerel
   olay bir saniyeden kısa sürede görünür. Tarama kayıtlarına `event`, `event_at` ve
   `written_at` alanları eklendi (uzak makineler dahil)
-- Ayarlar sayfası (`/ayarlar`, sunucu modu; üst menüde Pano | Ayarlar): otomatik
+- Ayarlar sayfası (`/ayarlar`, sunucu modu; menüde Pano | Ayarlar): otomatik
   oturumların yeri (ayrı bölüm / ana listede / gizli), uzun iş eşikleri (kabuk ve
   alt ajan, workflow), hangi durumların bildirim göndereceği ve tarama penceresi.
   Ayarlar `~/.claude/nobet-settings.json` dosyasında durur (makineye özgü);
   Kaydet çubuğu, Varsayılana dön, kaydedilmemiş değişiklik uyarısı ve sayfanın
-  altında panodaki Makineler bölümü bulunur. Dosya modu da ayarları okur. Tarama
+  altında Makineler bölümü bulunur. Dosya modu da ayarları okur. Tarama
   penceresinde öncelik `--hours` > ayar dosyası > varsayılan; `--hours` verilince
   alan kilitli görünür
 - Otomatik oturumlar ayrı gösterilir: `entrypoint` değeri `sdk` ile başlayan
@@ -56,7 +60,7 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 - İki yeni durum: `closed` (kapandı; listenin sonunda, solgun tonda) ve
   `restarted` (`clear` / `resume` — oturum aynı terminalde devam ediyor)
 - Hook günlüğüne `reason` alanı — `SessionEnd`'in gerekçesi
-- Türkçe ve İngilizce arayüz (`i18n` modülü): sunucu modunda üst çubukta
+- Türkçe ve İngilizce arayüz (`i18n` modülü): sunucu modunda sol sütunda
   **TR | EN** seçici (seçim çerezde saklanır; yoksa tarayıcı dili, o da yoksa
   sistem dili); dosya ve snapshot modu için `--lang tr|en` ve `NOBET_LANG`.
   Pano metinleri, bildirimler, sunucu ve uzak makine hata mesajları, komut
@@ -64,10 +68,10 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
   artık Türkçe harflerle yazılıyor; dosyaya ya da pipe'a yönlendirilen çıktı
   UTF-8 kodlanıyor
 - Masaüstü bildirimi (sunucu modu): bir oturum izin ya da cevap beklemeye yeni
-  geçtiğinde tarayıcı bildirimi gelir; üst çubuktaki **Bildirimleri aç** ile
+  geçtiğinde tarayıcı bildirimi gelir; sol sütundaki **Bildirimleri aç** ile
   açılıp kapanır. Bildirimi `/sw.js` service worker'ı gösterir, sayfa yenilense
   de kaybolmaz; pano ön plandayken gösterilmez. Sekme başlığı bekleyen sayısını
-  taşır (`(2) Nöbet`), favicon'a nokta eklenir
+  taşır (`(2) Nöbet`)
 - `PreCompact` olayı artık Nöbet hook'unca kurulur; hook kaydına `trigger`
   alanı (`manual` / `auto`) yazılır. Olaylardan biri eksik olan eski kurulum
   "kurulu" sayılmaz; panoda "Hook kur" butonu yeniden görünür

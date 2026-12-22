@@ -1,9 +1,11 @@
 """render modulunun testleri — bicimleme, kacis ve tema butunlugu."""
 
 import re
+import time
 import unittest
 
 from src import render
+from src import scan
 
 
 def record(**overrides):
@@ -23,6 +25,11 @@ def record(**overrides):
 def summary_of(page):
     """Ozet blogu: baslik (cevap) + dokum satiri."""
     return page.split('<div class="summary">')[1].split("</div>")[0]
+
+
+def rail_of(page):
+    """Sol sutun: menu, durumlar, makineler."""
+    return page.split('<aside class="rail">')[1].split("</aside>")[0]
 
 
 def session_rows(page):
@@ -171,9 +178,10 @@ class RenderRowTests(unittest.TestCase):
         self.assertIn("Read 88 · Edit 42 · Bash 31", html)
         self.assertNotIn("Grep", html)
 
-    def test_renderRow_contextCell_isOneLineLabel(self):
+    def test_renderRow_contextCell_showsPercentAndExactTokensOnHover(self):
         html = render.render_row(record(tokens=412_000))
-        self.assertIn("412K · %41", html)
+        self.assertIn('<span class="ctx-num">%41</span>', html)
+        self.assertIn('title="412,000 token / 1M pencere"', html)
 
     def test_renderRow_hostTextOnlyWhenShown(self):
         rec = record(host="devbox")
@@ -185,10 +193,17 @@ class RenderRowTests(unittest.TestCase):
     def test_renderRow_narrowScreenItems_carryHiddenColumns(self):
         html = render.render_row(record(messages=12, host="devbox"), show_host=True)
         meta = html.split('class="t-meta"')[1].split("</td>")[0]
-        for text in ("demo", "devbox", "main"):
-            self.assertIn('<span class="m-proj">%s</span>' % text, meta)
-        self.assertIn("<span>12 mesaj</span>", meta)
-        self.assertIn("<span>Bash 8 · Edit 3</span>", meta)
+        for text in ("demo", "devbox", "main", "12 mesaj"):
+            self.assertIn("<span>%s</span>" % text, meta)
+
+    def test_renderRow_activityNote_hasMessagesToolsAndId(self):
+        html = render.render_row(record(messages=12))
+        self.assertIn('<span class="p-note">12 mesaj · Bash 8 · Edit 3 · abcdef12</span>', html)
+
+    def test_renderRow_onlyWaitingRowsCarryLiveCounter(self):
+        self.assertIn('data-wait="420">7 dk</span>',
+                      render.render_row(record(state="waiting", idle_seconds=420)))
+        self.assertNotIn("data-wait", render.render_row(record(state="running")))
 
     def test_renderRow_contextNearlyFull_isMarked(self):
         self.assertIn('class="ctx is-high"', render.render_row(record(tokens=800_000)))
@@ -203,6 +218,58 @@ class RenderRowTests(unittest.TestCase):
     def test_renderRow_noPlaceholderRemains(self):
         html = render.render_row(record())
         self.assertEqual([], re.findall(r"\{\{[A-Z_]+\}\}", html))
+
+
+class PulseTests(unittest.TestCase):
+    """Hareket seridi: ortak saat ekseni, sag kenar simdi."""
+
+    @staticmethod
+    def pulse(*slots):
+        return "".join(slots.count(i) and "4" or "0" for i in range(scan.PULSE_SLOTS))
+
+    def test_span_recentActivityOnly_zoomsIn(self):
+        last = scan.PULSE_SLOTS - 1
+        self.assertEqual(scan.PULSE_SLOTS // 6, render.pulse_span([record(pulse=self.pulse(last))]))
+        self.assertEqual(scan.PULSE_SLOTS // 2,
+                         render.pulse_span([record(pulse=self.pulse(last)),
+                                            record(pulse=self.pulse(last - 50))]))
+        self.assertEqual(scan.PULSE_SLOTS, render.pulse_span([record(pulse=self.pulse(0))]))
+
+    def test_span_noActivityData_showsWholeWindow(self):
+        for rows in ([], [record()], [record(pulse="")]):
+            self.assertEqual(scan.PULSE_SLOTS, render.pulse_span(rows))
+
+    def test_pulse_drawsOneBarPerBusySlot(self):
+        last = scan.PULSE_SLOTS - 1
+        html = render.render_pulse(record(pulse=self.pulse(last, last - 3)), span=24)
+        self.assertEqual(2, html.count("M"))
+        self.assertIn("M232 ", html)  # son dilim en sagda
+
+    def test_pulse_missingData_drawsNothing(self):
+        self.assertEqual("", render.render_pulse(record()))
+
+    def test_pulse_waiting_drawsTheWaitUpToNow(self):
+        html = render.render_pulse(record(state="waiting", idle_seconds=3600), window_hours=12)
+        self.assertIn('<i class="p-wait" style="width:8.33%"></i>', html)
+        self.assertNotIn("p-wait", render.render_pulse(record(state="done", idle_seconds=3600)))
+
+    def test_axis_ticksAreRoundLocalHoursInsideTheWindow(self):
+        now = 1_766_398_500
+        ticks = render._axis_ticks(now, 12 * 3600)
+        self.assertTrue(2 <= len(ticks) <= 5)
+        for at, tick in ticks:
+            self.assertTrue(0 < at < 100)
+            self.assertEqual((0, 0), time.localtime(tick)[4:6])
+
+    def test_axis_everyWindowSetting_hasFewTicks(self):
+        for hours in (1, 2, 6, 24, 72, 168):
+            for share in (1 / 6, 1):
+                ticks = render._axis_ticks(1_766_398_500, hours * 3600 * share)
+                self.assertTrue(1 <= len(ticks) <= 6, (hours, share, len(ticks)))
+
+    def test_table_axisEndsWithNow(self):
+        self.assertIn("<b>şimdi</b>", render.render([record()]))
+        self.assertIn("<b>now</b>", render.render([record()], lang="en"))
 
 
 class FillTests(unittest.TestCase):
@@ -234,29 +301,21 @@ class RenderTests(unittest.TestCase):
         html = render.render([], window_hours=12)
         self.assertIn("Son 12 saatte açılmış bir oturum yok", html)
 
-    def test_render_mixedStates_countsSummaryBuckets(self):
+    def test_render_mixedStates_countsStateList(self):
         rows = [record(state="waiting"), record(state="running"),
                 record(state="idle"), record(state="done")]
-
         html = render.render(rows)
+        self.assertIn("1 oturum seni bekliyor", summary_of(html))
+        for label in ("Bekleyen", "Çalışan", "Biten", "Boşta"):
+            self.assertIn("%s<i>1</i>" % label, rail_of(html))
+        self.assertIn("Tümü<i>4</i>", rail_of(html))
 
-        summary = summary_of(html)
-        self.assertIn("1 oturum seni bekliyor", summary)
-        self.assertIn("<b>1</b> çalışıyor", summary)
-        self.assertIn("<b>1</b> bitirdi", summary)
-        self.assertIn("<b>1</b> boşta", summary)
-
-    def test_render_closedAndRestarted_joinExistingSummaryBuckets(self):
-        # Ozet seridin uc sayisi satir sayisini tutmali: yeni durumlar da
-        # mevcut kovalara girer.
-        rows = [record(state="restarted"), record(state="closed")]
-
-        html = render.render(rows)
-
-        summary = summary_of(html)
-        self.assertNotIn("seni bekliyor", summary)
-        self.assertIn("<b>1</b> çalışıyor", summary)
-        self.assertIn("<b>1</b> kapandı", summary)
+    def test_render_closedAndRestarted_joinExistingGroups(self):
+        # Sayilarin toplami satir sayisini tutmali: yeni durumlar da mevcut gruplara girer.
+        html = render.render([record(state="restarted"), record(state="closed")])
+        self.assertIn("Bekleyen<i>0</i>", rail_of(html))
+        self.assertIn("Çalışan<i>1</i>", rail_of(html))
+        self.assertIn("Kapanan<i>1</i>", rail_of(html))
 
     def test_render_default_includesAutoRefresh(self):
         self.assertIn('http-equiv="refresh"', render.render([]))
@@ -270,11 +329,11 @@ class RenderTests(unittest.TestCase):
         html = render.render([record()])
         self.assertEqual([], re.findall(r"\{\{[A-Z_]+\}\}", html))
 
-    def test_render_summary_attentionPartIsAmber(self):
+    def test_render_summary_isThePageHeading(self):
         html = render.render([record(state="permission"), record(state="running")])
-        self.assertIn('<p class="sum-head is-attn">1 oturum seni bekliyor</p>', html)
-        calm = render.render([record(state="running")])
-        self.assertNotIn("is-attn", summary_of(calm))
+        self.assertIn('<h1 class="sum-head">1 oturum seni bekliyor</h1>', html)
+        for page in (html, render.render([]), render.render([record(state="idle")])):
+            self.assertEqual(1, page.count("<h1"))
 
     def test_render_summary_longestWait_isTheOldestWaitingSession(self):
         html = render.render([record(state="permission", idle_seconds=60),
@@ -282,18 +341,14 @@ class RenderTests(unittest.TestCase):
                               record(state="idle", idle_seconds=9000)])
         self.assertIn("En uzun bekleyen <b>7 dk</b>", summary_of(html))
 
-    def test_render_summary_serverMode_leavesStateCountsToTabs(self):
-        rows = [record(state="running")]
-        self.assertIn("<b>1</b> çalışıyor", summary_of(render.render(rows)))
-        self.assertNotIn("çalışıyor", summary_of(render.render(rows, server={"token": "t"})))
-
     def test_render_summary_nothingWaiting_saysSoWithoutAmber(self):
         html = render.render([record(state="running")])
         summary = summary_of(html)
         self.assertIn("Seni bekleyen yok", summary)
-        self.assertNotIn("is-attn", summary)
         self.assertTrue(summary.lstrip().startswith(
-            '<p class="sum-head">Seni bekleyen yok</p>'))
+            '<h1 class="sum-head">Seni bekleyen yok</h1>'))
+        self.assertNotIn("s-perm", html.split("</style>")[1])
+        self.assertNotIn("s-wait", html.split("</style>")[1])
 
     def test_render_summary_someoneWaiting_hasNoCalmNote(self):
         html = render.render([record(state="waiting")])
@@ -310,19 +365,19 @@ class RenderTests(unittest.TestCase):
         html = render.render([record(state="permission"), record(state="waiting"),
                               record(state="idle")])
         self.assertIn("<title>(2) Nöbet</title>", html)
-        self.assertIn("%3Ccircle", html)  # amber nokta varyanti
+        self.assertIn("%23F59E0B", html)  # isaretin tamami yanar
 
     def test_render_nothingWaiting_plainTitleAndFavicon(self):
         html = render.render([record(state="running")])
         self.assertIn("<title>Nöbet</title>", html)
-        self.assertNotIn("%3Ccircle", html)
+        self.assertNotIn("%23F59E0B", html)
 
     def test_render_waitingSession_isListedOnceInAmberRow(self):
         html = render.render([record(state="waiting", title="Bekleyen iş")])
         self.assertEqual(1, html.count(">Bekleyen iş</strong>"))
         self.assertIn('class="s-wait"', session_rows(html)[0])
         css = render.load_template("style.css")
-        self.assertIn(".s-perm td, .s-wait td { background: var(--strip-bg);", css)
+        self.assertIn(".s-perm td, .s-wait td { background: var(--lamp-soft);", css)
 
     def test_render_waitingRows_comeFirst_permissionOnTop(self):
         html = render.render([record(state="running", title="ucuncu"),
@@ -369,16 +424,20 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("data-filter", html)
         self.assertNotIn("<button", html)
 
-    def test_render_serverMode_hasFilterTabsWithCounts(self):
-        html = render.render([record(state="waiting"), record(state="idle")],
+    def test_render_serverMode_hasStateAndMachineFilters(self):
+        html = render.render([record(state="waiting", host="laptop"),
+                              record(state="idle", host="devbox")],
                              hosts=[LOCAL, REMOTE], server={"token": "t"})
-        self.assertIn('data-filter="all" aria-pressed="true">Tümü<i>2</i>', html)
-        self.assertIn('data-filter="attn" aria-pressed="false">Bekleyen<i>1</i>', html)
-        self.assertIn('id="host-filter"', html)
+        rail = rail_of(html)
+        self.assertRegex(rail, r'<button[^>]*data-filter="all"[^>]*>.*?Tümü<i>2</i></button>')
+        self.assertRegex(rail, r'<button[^>]*data-filter="attn"[^>]*>.*?Bekleyen<i>1</i></button>')
+        self.assertIn('data-host-filter=""', rail)
+        self.assertRegex(rail, r'data-host-filter="devbox"[^>]*>.*?devbox</span>.*?<i>1</i>')
 
-    def test_render_serverMode_singleMachineHasNoMachineSelect(self):
+    def test_render_serverMode_singleMachineIsNotAFilter(self):
         html = render.render([record()], hosts=[LOCAL], server={"token": "t"})
-        self.assertNotIn('id="host-filter"', html)
+        self.assertNotIn("data-host-filter=", rail_of(html))
+        self.assertIn("laptop", rail_of(html))
 
     def test_render_downMachine_warningLinksToMachinesSection(self):
         for server in (None, {"token": "t"}):
@@ -397,15 +456,13 @@ class RenderTests(unittest.TestCase):
         self.assertNotIn("<script>t()", html)
         self.assertEqual(1, html.count("<script>"))  # yalnizca sunucu betigi
 
-    def test_render_serverMode_hookButtonLivesInNoticeNotTopbar(self):
+    def test_render_serverMode_hookButtonLivesInNoticeNotRail(self):
         html = render.render([], hosts=[LOCAL], server={"token": "t"})
-        top, rest = html.split("</header>")
-        self.assertNotIn("install-hook", top)
-        self.assertIn('data-action="open-add"', top)
-        notice = re.search(r'<section class="notice".*?</section>', rest, re.S).group(0)
+        self.assertNotIn("install-hook", rail_of(html))
+        self.assertIn('data-action="open-add"', rail_of(html))
+        self.assertIn('href="/ayarlar#makineler"', rail_of(html))
+        notice = re.search(r'<section class="notice".*?</section>', html, re.S).group(0)
         self.assertIn('data-action="install-hook" data-alias="local"', notice)
-        hooked = render.render([], hosts=[dict(LOCAL, hook=True)], server={"token": "t"})
-        self.assertNotIn("install-hook", hooked.split("</header>")[0])
 
     def test_render_snapshot_showsTimestampAndNoButtons(self):
         html = render.render([record()], snapshot=True, now=0, hosts=[LOCAL])
@@ -432,7 +489,7 @@ class RenderTests(unittest.TestCase):
         # Saydam body, host'un temasini odunc alir.
         html = render.render([])
         body_rule = re.search(r"\n  body \{(.*?)\n  \}", html, re.S).group(1)
-        self.assertIn("background: var(--page)", body_rule)
+        self.assertIn("background: var(--frame)", body_rule)
 
     def test_render_tagsAreBalanced(self):
         html = render.render([record(), record(state="waiting")])
@@ -463,10 +520,16 @@ class HostRenderTests(unittest.TestCase):
         self.assertEqual(render.render(rows, now=0),
                          render.render(rows, now=0, hosts=[dict(LOCAL, hook=True)]))
 
-    def test_render_multipleMachines_showsStripAndRowHost(self):
+    def test_render_multipleMachines_listsThemAndRowHost(self):
         html = render.render([record(host="devbox")], hosts=[LOCAL, REMOTE, DOWN])
-        self.assertIn('id="makineler"', html)
+        rail = rail_of(html)
+        self.assertIn('id="makineler"', rail)
+        self.assertRegex(rail, r'laptop</span><span class="v-note">hook yok</span><i>0</i>')
+        self.assertRegex(rail, r'buildbox</span><span class="v-note">erişilemedi</span><i>—</i>')
         self.assertIn('<span class="two-sub">devbox · main</span>', html)
+
+    def test_hostsTable_showsConnectionCountAndHook(self):
+        html = render.render_hosts([LOCAL, REMOTE, DOWN])
         self.assertIn("bağlı · 320 ms", html)
         self.assertIn("bu makine", html)
         self.assertIn('<td class="num">14</td>', html)
@@ -489,19 +552,21 @@ class HostRenderTests(unittest.TestCase):
         self.assertNotIn("data-action", html)
         self.assertIn('http-equiv="refresh"', html)
 
-    def test_render_serverMode_machinesTableShowsHookState(self):
+    def test_hostsTable_serverMode_showsHookState(self):
         partial = dict(REMOTE, hook_missing=["PreCompact"])
-        html = render.render([], hosts=[dict(LOCAL, hook=True), partial],
-                             server={"token": "t"})
+        hosts = [dict(LOCAL, hook=True), partial]
+        html = render.render_hosts(hosts, server=True)
         self.assertIn(">kurulu<", html)
         self.assertIn(">eksik<", html)
         self.assertNotIn(">yok<", html)
+        self.assertIn("hook eksik", rail_of(render.render([], hosts=hosts)))
 
-    def test_render_missingHook_isNeutralNotAmber(self):
-        html = render.render([], hosts=[LOCAL, REMOTE], server={"token": "t"})
+    def test_hostsTable_missingHook_isNeutralNotAmber(self):
+        html = render.render_hosts([LOCAL, REMOTE], server=True)
         self.assertIn('class="h-hook is-missing"', html)
-        rule = re.search(r"\.h-hook\.is-missing \{(.*?)\}", html).group(1)
-        self.assertNotIn("amber", rule)
+        rule = re.search(r"\.h-hook\.is-missing \{(.*?)\}",
+                         render.load_template("style.css")).group(1)
+        self.assertNotIn("lamp", rule)
         self.assertIn("var(--mute)", rule)
 
     def test_render_serverMode_addsTokenDialogAndScript(self):
@@ -512,8 +577,8 @@ class HostRenderTests(unittest.TestCase):
         self.assertIn("<script>", html)
         self.assertNotIn('http-equiv="refresh"', html)  # yenilemeyi betik yapar
 
-    def test_render_serverMode_offersHookInstallAndRemove(self):
-        html = render.render([], hosts=[LOCAL, REMOTE], server={"token": "t"})
+    def test_hostsTable_serverMode_offersHookInstallAndRemove(self):
+        html = render.render_hosts([LOCAL, REMOTE], server=True)
         self.assertIn('data-action="install-hook" data-alias="local"', html)
         self.assertIn('data-action="install-hook" data-alias="devbox"', html)
         self.assertIn('data-action="remove" data-alias="devbox"', html)
@@ -638,8 +703,8 @@ class HookNoticeTests(unittest.TestCase):
         self.assertIn("Can&#x27;t see waiting sessions (hook missing)", html)
 
     def test_hostsTable_noneAndPartialCells_sameInBothModes(self):
-        for server in (None, self.SERVER):
-            html = render.render([], hosts=[LOCAL, self.PARTIAL], server=server)
+        for server in (False, True):
+            html = render.render_hosts([LOCAL, self.PARTIAL], server=server)
             self.assertIn(">yok<", html)
             self.assertIn(">eksik<", html)
 
@@ -648,26 +713,25 @@ class HookNoticeTests(unittest.TestCase):
         rule = re.search(r"\n  \.notice \{(.*?)\}", html, re.S).group(1)
         self.assertNotIn("border-left", rule)
         # Amber yalniz "seni bekliyor" demek (DESIGN.md); uyari notr zemin + kirmizi.
-        self.assertNotIn("amber", rule)
-        self.assertIn("var(--panel)", rule)
+        self.assertNotIn("lamp", rule)
+        self.assertIn("var(--hover)", rule)
 
     def test_warnings_doNotUseAmber(self):
         html = render.render([], hosts=[LOCAL])
-        for selector in (r"\.summary \.is-blind", r"\.notice-title", r"\.notice-state",
-                         r"\.long", r"\.tag\.m-long", r"\.stale",
+        for selector in (r"\.is-blind", r"\.notice-title", r"\.notice-state",
+                         r"\.down, \.long", r"\.tag\.m-long", r"\.stale",
                          r"\.ctx\.is-high \.ctx-bar i"):
             rule = re.search(r"\n  %s \{(.*?)\}" % selector, html, re.S).group(1)
-            self.assertNotIn("amber", rule, selector)
+            self.assertNotIn("lamp", rule, selector)
 
 
 class NotifyRenderTests(unittest.TestCase):
     EVIL = '"><img src=x onerror=1>'
 
-    def test_serverMode_hasHiddenNotifyToggleLeftOfAddButton(self):
+    def test_serverMode_hasHiddenNotifyToggle(self):
         html = render.render([record()], server={"token": "t"})
         self.assertRegex(html, r'<button[^>]*id="notify-toggle"[^>]*\bhidden\b')
         self.assertIn('data-action="toggle-notify"', html)
-        self.assertLess(html.index('id="notify-toggle"'), html.index('data-action="open-add"'))
 
     def test_fileAndSnapshotMode_haveNoNotifyToggleOrScript(self):
         for kwargs in ({}, {"snapshot": True}):
@@ -730,7 +794,7 @@ class AutoSessionTests(unittest.TestCase):
         self.assertNotIn("<b>3</b>", summary)
         self.assertNotIn('class="long"', page)
         self.assertNotIn("Otomatik baslik</strong></td>", main)
-        self.assertRegex(page, r'data-filter="all"[^>]*>Tümü<i>1</i>')
+        self.assertIn("Tümü<i>1</i>", rail_of(page))
         self.assertIn('id="otomatik"', page)
         self.assertIn("auto1", page.split('id="otomatik"')[1])
 
@@ -795,7 +859,7 @@ class AutoModeTests(unittest.TestCase):
         self.assertIn("2 oturum seni bekliyor", summary)
         self.assertIn("<b>8K</b>", summary)
         self.assertIn('class="long"', page)
-        self.assertRegex(page, r'data-filter="all"[^>]*>Tümü<i>2</i>')
+        self.assertIn("Tümü<i>2</i>", rail_of(page))
         self.assertIn('<span class="tag m-origin">sdk-py</span>', page)
         self.assertNotRegex(page, r"\+\d+ otomatik")  # Makineler hucresinde "+N" yok
 
@@ -809,18 +873,20 @@ class AutoModeTests(unittest.TestCase):
         summary = summary_of(page)
         self.assertIn("<b>1K</b>", summary)
         self.assertNotIn('class="long"', page)
-        self.assertRegex(page, r'data-filter="all"[^>]*>Tümü<i>1</i>')
+        self.assertIn("Tümü<i>1</i>", rail_of(page))
 
     def test_hidden_hostsCellDropsAutoCountAndPlusN(self):
         rows = [record(sid="u%d" % i, host="pc1", origin="user") for i in range(7)]
         rows += [record(sid="a%d" % i, host="pc1", origin="auto") for i in range(10)]
         hosts = [dict(self.HOSTS[0], count=17), self.HOSTS[1]]
         page = render.render(rows, server={"token": "t"}, hosts=hosts, auto_mode="hidden")
-        self.assertIn('<td class="num">7</td>', page)
+        self.assertRegex(rail_of(page), r"pc1</span>(<span[^>]*>[^<]*</span>)?<i>7</i>")
         self.assertNotRegex(page, r"\+\d+ otomatik")
         self.assertNotIn('id="otomatik"', page)
-        section = render.render(rows, server={"token": "t"}, hosts=hosts)
-        self.assertIn("7 · +10 otomatik", section)
+        for mode, cell in (("hidden", '<td class="num">7</td>'), ("section", "7 · +10 otomatik")):
+            table = render.render_settings({"auto_sessions": mode}, {}, hosts, {"token": "t"},
+                                           rows=rows)
+            self.assertIn(cell, table)
 
     def test_section_isTheDefault(self):
         rows = self.rows()
@@ -847,38 +913,29 @@ class SettingsLinkAndConfigTests(unittest.TestCase):
         self.assertIn('aria-label="Main menu"><a href="/" aria-current="page">Board</a>'
                       '<a href="/ayarlar">Settings</a>', en)
 
-    def test_serverMode_clockAndLangSwitchInRightCluster(self):
+    def test_serverMode_clockRefreshesWithContentLangSwitchStays(self):
         page = render.render([record()], server={"token": "t"})
-        end = page[page.index('<div class="topbar-end">'):page.index("</header>")]
-        self.assertIn('class="clock"', end)
-        self.assertLess(end.index('class="clock"'), end.index("notify-toggle"))
-        self.assertLess(end.index("data-action=\"open-add\""), end.index('class="lang"'))
-        # Dil secici eylem kumesinin disinda, ust cubugun son ogesi.
-        actions = end[:end.index('class="lang"')]
-        self.assertTrue(actions.rstrip().endswith("</button></div>\n  <div"))
-        self.assertTrue(end.rstrip().endswith("EN</button></div>"))
-        head = page[page.index("<header"):page.index('<div class="topbar-end">')]
-        self.assertNotIn('class="clock"', head)
+        main = page[page.index('<main data-live="main">'):page.index("</main>")]
+        self.assertIn('class="clock"', main)
+        views = page[page.index('data-live="views"'):page.index('class="rail-foot"')]
+        for kept in ("notify-toggle", 'class="lang"'):  # yenilemede silinmemeli
+            self.assertNotIn(kept, main + views)
+            self.assertIn(kept, rail_of(page))
+        self.assertIn('querySelectorAll("[data-live]")', board_script())
 
-    def test_fileAndSnapshot_haveNoNavAndKeepClockLeft(self):
+    def test_fileAndSnapshot_haveNoNavButKeepClock(self):
         for kwargs in ({}, {"snapshot": True}, {"snapshot": True, "server": {"token": "t"}}):
             page = render.render([record()], **kwargs)
             self.assertNotIn("/ayarlar", page)
             self.assertNotIn("mainnav", page.split("</style>")[1])
-            head = page[page.index("<header"):page.index('<div class="topbar-end">')]
-            self.assertIn('class="clock"', head)
+            self.assertIn('class="clock"', page)
 
-    def test_css_navAndSectionHeadings(self):
+    def test_css_railFoldsToTopBarOnNarrowScreens(self):
         css = render.load_template("style.css")
-        self.assertIn(".mainnav", css)
-# Telefon iki satir: marka + eylemler, altinda menu + dil.
-        self.assertRegex(css, r"@media \(max-width: 719px\) \{[^@]*?\.mainnav \{ flex: 1 0 calc\(100% - 120px\)")
-        self.assertRegex(css, r"@media \(max-width: 719px\) \{[^@]*?\.topbar-end:not\(:last-child\) \{ order: -1; \}")
-        self.assertRegex(css, r"\.machines h2 \{[^}]*font-size: 16px; line-height: 24px")
-        self.assertRegex(css, r"\.auto summary \{[^}]*font-size: 16px; line-height: 24px")
-        self.assertNotIn(".btn-icon", css)
-        # 720-899px: menuyle ust cubuk tasmasin diye sunucu saati gizlenir.
-        self.assertRegex(css, r"@media \(max-width: 899px\) \{[^@]*?\.topbar-end \.clock \{ display: none; \}")
+        self.assertRegex(css, r"@media \(max-width: 1099px\) \{[^@]*?body \{ display: block; \}")
+        self.assertRegex(css, r"@media \(max-width: 1099px\) \{[^@]*?\.mainnav \{ flex-direction: row; \}")
+        # Telefonda dokunma hedefi en az 44px.
+        self.assertRegex(css, r"@media \(max-width: 859px\) \{\s*\.mainnav a, \.view \{ min-height: 44px; \}")
 
     def test_nobetConfig_embeddedAfterTextAndOnlyInServerMode(self):
         for kwargs in ({}, {"snapshot": True}):
@@ -934,9 +991,7 @@ class RenderSettingsTests(unittest.TestCase):
         self.assertIn('<a href="/ayarlar" aria-current="page">Ayarlar</a>', page)
         self.assertIn('<a href="/">Pano</a>', page)
         self.assertNotIn("← Pano", page)
-        header = page[page.index("<header"):page.index("</header>")]
-        self.assertNotIn("topbar-end", header)  # tek sag oge dil secici
-        self.assertTrue(header.rstrip().endswith("EN</button></div>"))
+        self.assertTrue(rail_of(page).rstrip().endswith("EN</button></div></div>"))
         self.assertIn('data-lang="tr" aria-pressed="true"', page)
         self.assertNotIn("http-equiv", page)  # ayarlar sayfasi kendini yenilemez
         self.assertNotIn("setInterval", page)
@@ -1058,14 +1113,10 @@ class RenderSettingsTests(unittest.TestCase):
 
     def test_style_headingAndInputRules(self):
         css = self.style_of(self.full())
-        self.assertRegex(css, r"\.set-section h2 \{[^}]*font-size: 16px; line-height: 24px; font-weight: 600")
-        self.assertRegex(css, r"\.page-settings \.machines h2 \{[^}]*font-size: 16px; line-height: 24px; font-weight: 600")
-        self.assertRegex(css, r"\.set-num \{[^}]*border: 1px solid var\(--mute\)")
-        self.assertRegex(css, r"\.add-input \{[^}]*border: 1px solid var\(--mute\)")
-        self.assertRegex(css, r"\.set-form-end \{[^}]*\}")
-        self.assertNotRegex(css, r"\.set-form-end \{[^}]*border-top")
-        self.assertIn("outline-offset: 2px", css.split(".set-num:focus-visible")[1].split("}")[0])
-        self.assertNotIn("grid-template-columns: minmax(0, 1fr) auto", css)
+        for selector in (r"\.set-section h2", r"\.machines h2"):
+            self.assertRegex(css, selector + r" \{[^}]*font: 600 18px/24px var\(--display\)")
+        self.assertRegex(css, r"\.add-input, \.set-num \{[^}]*border: 1px solid var\(--mute\)")
+        self.assertRegex(css, r":focus-visible \{ outline: 2px solid var\(--ink\); outline-offset: 2px; \}")
 
     def test_i18n_invalidAndUnsupportedKeys_inJsDictionary(self):
         for lang in ("tr", "en"):
@@ -1191,21 +1242,24 @@ class EnglishRenderTests(unittest.TestCase):
                              lang="en")
         self.assertTrue(html.startswith('<!doctype html>\n<html lang="en">'))
         self.assertIn("<title>(2) Nöbet</title>", html)
-        self.assertIn("Nöbet</h1>", html)
+        self.assertRegex(html, r'<div class="brand">.*Nöbet</div>')
 
     def test_english_labelsFollowTheGlossary(self):
         html = self.pages()["server"]
         for text in ("Needs permission", "Waiting for you", "Running", "Done", "Idle",
-                     "Closed", "sessions are waiting for you", "Machines", "Connection",
-                     "this machine", "connected · 320 ms",
+                     "Closed", "sessions are waiting for you", "Machines", "Manage",
+                     "All machines", "no hook",
                      "buildbox unreachable · retrying in 45 s", "Install hook",
-                     "Remove", "Machine: All", "+ Add machine", "Enable notifications",
+                     "+ Add machine", "Enable notifications",
                      "last 12 hours"):
             self.assertIn(text, html)
         for tab in ("All", "Waiting", "Running", "Done", "Idle", "Closed"):
-            self.assertRegex(html, r'data-filter="[a-z]+" aria-pressed="[a-z]+">%s<i>' % tab)
+            self.assertRegex(rail_of(html), r"</span>%s<i>\d" % tab)
         self.assertIn('data-confirm="Install?"', html)
-        self.assertIn('data-confirm="Sure?"', html)
+        hosts = render.render_hosts([LOCAL, REMOTE, DOWN], server=True, lang="en")
+        for text in ("Connection", "this machine", "connected · 320 ms", ">Remove<",
+                     'data-confirm="Sure?"'):
+            self.assertIn(text, hosts)
 
     def test_english_summaryAndMeta(self):
         rows = [record(state="permission", subagents=1, workflows=2, messages=1),
@@ -1213,12 +1267,11 @@ class EnglishRenderTests(unittest.TestCase):
         html = render.render(rows, lang="en")
         summary = summary_of(html)
         self.assertIn("1 session is waiting for you", summary)
-        self.assertIn("<b>1</b> running", summary)
         self.assertIn("<b>3</b> subagents", summary)
         self.assertIn("<b>2</b> workflows", summary)
         self.assertIn("Total context", summary)
         self.assertIn("1 message<", html)
-        self.assertIn("12 messages<", html)
+        self.assertIn("12 messages ·", html)
         self.assertIn("1 subagent<", html)
         self.assertIn("2 workflows<", html)
 
@@ -1228,7 +1281,7 @@ class EnglishRenderTests(unittest.TestCase):
 
     def test_english_formatsAgePercentAndContext(self):
         html = render.render([record(tokens=412_000, idle_seconds=3960)], lang="en")
-        self.assertIn("412K · 41%", html)
+        self.assertIn(">41%<", html)
         self.assertIn("1 h 06 min", html)
         self.assertIn("412,000 tokens / 1M window", html)
 

@@ -41,9 +41,15 @@ bin\nobet.cmd                # yerel sunucuyu başlatır, panoyu tarayıcıda a�
 Pano `http://127.0.0.1:8787` adresinde açılır ve kendini 10 saniyede bir yeniler.
 Sayfa baştan yüklenmez, yalnız içerik değişir: süzgeç ve kaydırma yerinde kalır,
 durumu değişen satır bir kez parlar. Sunucu kapanırsa üstte bilginin kaçta kaldığı
-yazar. Bekleyen oturumlar tablonun en üstünde sarı zeminlidir; bağlamı %80'i geçen
-oturumun çubuğu kırmızı olur.
-Uzak makine eklemek için kullanılan "+ PC ekle" butonu yalnızca bu modda vardır.
+yazar.
+
+- **Çizelge:** her oturum aynı saat ekseninde bir şerittir, sağ kenar "şimdi"dir.
+  Çubuklar oturumun ne zaman çalıştığını gösterir; eksen, hareketin sığdığı en dar
+  aralığa kendisi daralır.
+- **Bekleyenler** en üstte, amber tonlu şerittedir; sunucu modunda bekleme süresi
+  saniye saniye ilerler. Bağlamı %80'i geçen oturumun çubuğu kırmızı olur.
+- **Sol sütun:** menü, durumlar ve makineler. Bir durum ya da makine adına
+  tıklayınca liste süzülür. "+ PC ekle" de buradadır (yalnız sunucu modu).
 
 ## 🪟 Masaüstü penceresi
 
@@ -79,7 +85,7 @@ Windows için tasarlandı ve orada denendi.
 
 ## 🔔 Masaüstü bildirimi
 
-Panoya bakmadan haberdar olmak için sunucu modunda üst çubuktaki
+Panoya bakmadan haberdar olmak için sunucu modunda sol sütunun altındaki
 **Bildirimleri aç** butonuna bas ve tarayıcının sorduğu izni ver.
 
 - Bir oturum "izin bekliyor" ya da "seni bekliyor" durumuna **yeni** geçtiğinde
@@ -89,7 +95,7 @@ Panoya bakmadan haberdar olmak için sunucu modunda üst çubuktaki
 - Pano ön plandayken bildirim gösterilmez (zaten görüyorsun); oturum yine
   "görüldü" sayılır.
 - Bildirime tıklayınca Nöbet sekmesi öne gelir.
-- Sekme başlığı da bekleyen sayısını taşır (`(2) Nöbet`), favicon'a nokta eklenir.
+- Sekme başlığı da bekleyen sayısını taşır (`(2) Nöbet`), favicon amber olur.
 
 Bildirimler yalnızca sunucu modunda çalışır; tarayıcı dosyadan açılan sayfaya
 bildirim izni vermez. Arka plandaki sekme sayfayı baştan yüklediği için bildirimi
@@ -102,7 +108,7 @@ bildirimleri orada bir kez daha açman gerekir.
 
 Pano Türkçe ve İngilizce kullanılabilir. Marka adı her iki dilde "Nöbet" kalır.
 
-- **Sunucu modu:** üst çubuktaki **TR | EN** düğmesiyle seçilir; seçim tarayıcıda
+- **Sunucu modu:** sol sütunun altındaki **TR | EN** düğmesiyle seçilir; seçim tarayıcıda
   `nobet-lang` çerezinde saklanır. Seçim yoksa tarayıcının dili
   (`Accept-Language`), o da desteklenmiyorsa sistem dili kullanılır.
 - **Dosya ve snapshot modu:** `--lang tr|en` ile seçilir. Verilmezse
@@ -143,7 +149,8 @@ satır olarak yazar. Pano anlık durumları buradan okur. Hook yoksa pano yalnı
 - Uyarı kutusu: "Hook eksik: bekleyen oturumlar görünmeyebilir".
 - Panonun başlığı, bekleyen yokken "Seni bekleyen yok" yerine "Bekleyen görünmüyor
   (hook eksik)" der.
-- Makineler tablosunda Hook hücresi: "kurulu", "hook yok" (hiçbiri kurulu değil)
+- Sol sütunda makinenin yanında "hook yok" / "hook eksik" yazar.
+- Ayarlar'daki Makineler tablosunda Hook hücresi: "kurulu", "hook yok" (hiçbiri kurulu değil)
   ya da "eksik" (bazı olaylar kurulu).
 - "eksik", Nöbet güncellenip yeni bir olay eklendiğinde çıkar; hook yeniden
   kurulmalı.
@@ -173,7 +180,7 @@ kurulu değil / eksik) ve eksikse kurulum komutunu söyler.
 
 ## ⚙️ Ayarlar
 
-Sunucu modunda üst menüdeki **Ayarlar** bağlantısı ya da `http://127.0.0.1:8787/ayarlar`. Değişince
+Sunucu modunda menüdeki **Ayarlar** bağlantısı ya da `http://127.0.0.1:8787/ayarlar`. Değişince
 altta Kaydet çubuğu çıkar; kaydedince pano hemen yeni değerlerle taranır.
 Kaydedilmemiş değişiklikle sayfadan çıkarsan tarayıcı uyarır. Dosya ve snapshot
 modunda ayarlar sayfası yoktur.
@@ -183,7 +190,7 @@ modunda ayarlar sayfası yoktur.
 | Otomatik oturumlar | ayrı bölüm | ayrı bölüm / ana listede / gizli | Agent SDK ve `claude -p` oturumlarının panodaki yeri |
 | Kabuk ve alt ajan | 30 dk | 5–1440 | Bu süreyi aşan arka plan işi "uzun sürüyor" olur |
 | Workflow | 120 dk | 5–1440 | Aynısı, workflow için |
-| Bildirim gönderen durumlar | izin bekliyor + seni bekliyor | ikisi de açık/kapalı | Masaüstü bildirimi hangi durumlarda gelsin (bildirimi açıp kapatan düğme üst çubukta kalır) |
+| Bildirim gönderen durumlar | izin bekliyor + seni bekliyor | ikisi de açık/kapalı | Masaüstü bildirimi hangi durumlarda gelsin (bildirimi açıp kapatan düğme panoda kalır) |
 | Tarama penceresi | 12 saat | 1–168 | Son kaç saatte açılan oturumlar listelensin |
 
 Ayarlar `~/.claude/nobet-settings.json` dosyasında durur ve **makineye özgüdür**:
@@ -196,8 +203,8 @@ varsayılan. `--hours` verilmişse sayfadaki alan kilitlidir ve nedenini söyler
 Dosya modu (`python -m src`, `--watch`) da ayar dosyasını her turda okur: tarama
 penceresi, uzun iş eşikleri ve otomatik oturumların yeri aynen uygulanır.
 
-Ayarlar sayfasının altındaki **Makineler** bölümü panodakiyle aynıdır (PC ekle,
-Hook kur, Kaldır); buradaki işlemler Kaydet'e bağlı değildir, hemen uygulanır.
+Makineler tablosu Ayarlar sayfasının altındadır (PC ekle, Hook kur, Kaldır);
+makine kaldırmak yalnız buradan yapılır. Buradaki işlemler Kaydet'e bağlı değildir, hemen uygulanır.
 
 ## 🖧 Uzak makineler
 
@@ -221,7 +228,7 @@ Nasıl çalışır:
   kalır; kayıt (`~/.claude/nobet-hosts.json`) yalnızca takma adı ve Python
   komutunu tutar. Bağlantı `BatchMode=yes` ile kurulur — parola soran makine
   asılmaz, hata verir.
-- **Erişilemeyen makine** filtre çubuğunda ve Makineler bölümünde "erişilemedi"
+- **Erişilemeyen makine** panonun üstünde, sol sütunda ve Ayarlar'da "erişilemedi"
   olarak görünür ve 60 saniye tekrar denenmez; kapalı bir makine döngüyü yavaşlatmaz. "Oturum yok" ile
   "bakamadım" karışmasın diye eski satırları gösterilmez.
 - **Uzak hook** PowerShell gerektirmez: `hooks/session-log.py` uzak makinenin

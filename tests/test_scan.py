@@ -563,5 +563,47 @@ class ScanTests(unittest.TestCase):
         self.assertEqual(["ikinci", "ilk"], sorted(events))
 
 
+class PulseTests(unittest.TestCase):
+    START = 1_766_340_000  # 2025-12-21T18:00:00Z
+
+    @staticmethod
+    def stamp(epoch):
+        return time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(epoch))
+
+    def pulse(self, *offsets, span=14400):
+        return scan._pulse([self.stamp(self.START + x) for x in offsets],
+                           self.START, self.START + span)
+
+    def test_pulse_hasFixedLengthAndPutsNowLast(self):
+        pulse = self.pulse(0, 14400)
+        self.assertEqual(scan.PULSE_SLOTS, len(pulse))
+        self.assertEqual("1", pulse[0])
+        self.assertEqual("1", pulse[-1])
+        self.assertEqual("0" * (scan.PULSE_SLOTS - 2), pulse[1:-1])
+
+    def test_pulse_busierSlotIsHigher(self):
+        self.assertEqual(["1", "2", "3", "4"],
+                         [self.pulse(*[5] * n)[0] for n in (1, 3, 8, 20)])
+
+    def test_pulse_ignoresOutsideWindowAndBrokenStamps(self):
+        stamps = [None, 5, "bozuk", self.stamp(self.START - 60), self.stamp(self.START + 99999)]
+        self.assertEqual("0" * scan.PULSE_SLOTS,
+                         scan._pulse(stamps, self.START, self.START + 14400))
+
+    def test_scan_longTranscript_keepsActivityBeforeTheTail(self):
+        home = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, home, True)
+        now = time.time()
+        early = dict(assistant(), timestamp=self.stamp(now - 11 * 3600))
+        late = dict(assistant(), timestamp=self.stamp(now - 60))
+        write_jsonl(os.path.join(home, "projects", "p", "s1.jsonl"),
+                    [early] + [late] * scan.TAIL_LINES)
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_HOME": home}):
+            row = scan.scan(window_hours=12, now=now)[0]
+        self.assertEqual("1", row["pulse"].strip("0")[0])
+        self.assertLess(row["pulse"].index("1"), scan.PULSE_SLOTS // 6)
+        self.assertNotIn("_stamps", row)
+
+
 if __name__ == "__main__":
     unittest.main()

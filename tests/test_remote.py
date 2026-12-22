@@ -14,7 +14,7 @@ import tempfile
 import time
 import unittest
 
-from src import install, remote, render
+from src import install, remote, render, scan
 from tests.test_scan import assistant, write_jsonl
 
 
@@ -308,6 +308,12 @@ class SanitizeTests(unittest.TestCase):
         self.assertEqual({"Bash": 3}, row["tools"])
         self.assertEqual("devbox", row["host"])
         self.assertEqual("abc", row["short"])
+
+    def test_sanitize_pulse_onlyExactPatternSurvives(self):
+        good = "01234" + "0" * (scan.PULSE_SLOTS - 5)
+        self.assertEqual(good, remote.sanitize({"sid": "a", "pulse": good}, "h")["pulse"])
+        for raw in (None, 7, "", good[:-1], good + "0", good + "\n", "<" + good[1:], "9" + good[1:]):
+            self.assertEqual("", remote.sanitize({"sid": "a", "pulse": raw}, "h")["pulse"])
 
     def test_sanitize_background_coercedToNonNegativeInt(self):
         for raw, want in (("3", 3), (None, 0), (-1, 0)):
