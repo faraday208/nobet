@@ -147,19 +147,28 @@ def _is_running(entry):
     return bool(started) and (not expected or str(expected) == started)
 
 
+def _busy_since(entry):
+    """Oturum calisiyorsa ne zamandan beri (epoch saniye), degilse ``0``."""
+    since = entry.get("statusUpdatedAt")
+    if entry.get("status") != "busy" or type(since) not in (int, float):
+        return 0
+    return since / 1000
+
+
 def open_sessions():
-    """Acik terminal oturumlarinin kimlikleri; bilinemiyorsa ``None``.
+    """Acik terminal oturumlari: ``kimlik -> _busy_since``; bilinemiyorsa ``None``.
 
     Claude Code acik her oturumu ``sessions/<pid>.json`` dosyasinda tutar: ``/clear``
     kimligi yeniler, duzgun kapanis dosyayi siler, oldurulen surecinki geride kalir
     (2.1.358 ile olculdu). Bicim belgeli degil; klasor yoksa ya da bir kayit
-    okunamiyorsa tahmin yurutulmez.
+    okunamiyorsa tahmin yurutulmez. ``status`` izin istenince "waiting", cevaptan
+    sonra "busy", tur bitince "idle" olur.
     """
     try:
         names = [n for n in os.listdir(sessions_dir()) if n.endswith(".json")]
     except OSError:
         return None
-    found = set()
+    found = {}
     for name in names:
         try:
             with open(os.path.join(sessions_dir(), name), encoding="utf-8") as fh:
@@ -172,7 +181,7 @@ def open_sessions():
                 and type(entry.get("pid")) is int and 0 < entry["pid"] < 2 ** 31):
             return None
         if _is_running(entry):
-            found.add(entry["sessionId"])
+            found[entry["sessionId"]] = _busy_since(entry)
     return found
 
 
@@ -584,6 +593,11 @@ def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None, long_thresholds=None):
         if (opened is not None and sid not in opened and parsed["entrypoint"] == "cli"
                 and state not in ("closed", "restarted")):
             state, label = "closed", "kapandi (kayit yok)"
+        # Cevap ya da onay verilince hook olayi olusmaz; tur bitene kadar son olay
+        # istek olarak kalir. Istekten sonra "busy" olan oturum cevabini almistir.
+        elif (state in ("permission", "waiting") and opened
+                and opened.get(sid, 0) > event_epoch(event)):
+            state, label = "running", "calisiyor"
 
         rec = dict(parsed)
         bg = rec.pop("_bg", [])  # uzaga/render'a gitmez

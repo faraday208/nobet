@@ -667,6 +667,41 @@ class RegistryTests(unittest.TestCase):
         self._register("s", os.getpid(), procStart=scan._process_start(os.getpid()))
         self.assertEqual({"s": "waiting"}, self._states())
 
+    def test_scan_answeredAfterNotification_isRunning(self):
+        # Cevap ya da onay hook'a olay dusurmez; liste "busy" yazar.
+        asked = {"ts": "2026-12-26T12:00:00.1234567+00:00"}
+        at = scan.event_epoch(asked) * 1000
+        self._session("cevap", dict(IDLE_PROMPT, **asked))
+        self._session("onay", dict(asked, event="Notification",
+                                   msg="Claude needs your permission"))
+        for sid in ("cevap", "onay"):
+            os.makedirs(self.sessions, exist_ok=True)
+            with open(os.path.join(self.sessions, sid + ".json"), "w", encoding="utf-8") as fh:
+                json.dump({"pid": os.getpid(), "sessionId": sid, "status": "busy",
+                           "statusUpdatedAt": at + 5000}, fh)
+
+        self.assertEqual({"cevap": "running", "onay": "running"}, self._states())
+
+    def test_scan_notAnsweredYet_keepsAsking(self):
+        asked = {"ts": "2026-12-26T12:00:00.1234567+00:00"}
+        at = scan.event_epoch(asked) * 1000
+        self._session("s", dict(asked, event="Notification",
+                                msg="Claude needs your permission"))
+        for fields in ({"status": "waiting", "statusUpdatedAt": at + 5000},
+                       {"status": "idle", "statusUpdatedAt": at + 5000},
+                       # Istek "busy"den sonra geldi: durum guncellenmemis olabilir.
+                       {"status": "busy", "statusUpdatedAt": at - 5000},
+                       {"status": "busy", "statusUpdatedAt": "bozuk"},
+                       {"status": "busy"}):
+            self._register("s", os.getpid(), **fields)
+            self.assertEqual({"s": "permission"}, self._states(), fields)
+
+    def test_scan_busyWithoutNotification_keepsEventState(self):
+        self._session("s", {"event": "Stop"})
+        self._register("s", os.getpid(), status="busy", statusUpdatedAt=4102444800000)
+
+        self.assertEqual({"s": "done"}, self._states())
+
     def test_scan_processOfAnotherDomain_countsAsOpen(self):
         # ~/.claude'u paylasan konteynerin ya da WSL'in pid'i buradan gorulemez.
         self._session("s")
