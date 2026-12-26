@@ -8,6 +8,9 @@ Iki kaynagi birlestirir:
      mu, kapandi mi). Yalnizca hook'un gordugu bilgi; bkz.
      ``hooks/session-log.ps1``.
 
+Kapanis olayi yazilmadan kapanan oturum icin ``~/.claude/sessions/`` (Claude Code'un
+acik oturum listesi) da okunur; bkz. :func:`open_sessions`.
+
 Salt okunur: hicbir oturuma, transcript'e veya ayara dokunmaz.
 """
 
@@ -16,6 +19,7 @@ import glob
 import json
 import os
 import re
+import sys
 import time
 from datetime import datetime, timezone
 
@@ -64,6 +68,112 @@ def projects_dir():
 
 def events_path():
     return os.path.join(claude_home(), "session-events.jsonl")
+
+
+def sessions_dir():
+    return os.path.join(claude_home(), "sessions")
+
+
+def _process_start(pid):
+    """Surecin baslangici, Claude Code'un ``procStart`` alaniyla ayni bicimde.
+
+    ``""``: surec yok. ``None``: bilinmiyor (yetki yok ya da platform vermiyor).
+    """
+    if os.name == "nt":
+        # os.kill(pid, 0) Windows'ta yoklamaz, sinyal gonderir.
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.GetExitCodeProcess.argtypes = (wintypes.HANDLE, wintypes.LPDWORD)
+        kernel.GetProcessTimes.argtypes = (
+            (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4)
+        kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = kernel.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return "" if ctypes.get_last_error() == 87 else None  # 87: boyle surec yok
+        try:
+            code = wintypes.DWORD()
+            if kernel.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != 259:
+                return ""  # cikmis, ama tanitici tutan var (259: hala calisiyor)
+            times = [wintypes.FILETIME() for _ in range(4)]
+            if not kernel.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
+                return None
+            return str((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime)
+        finally:
+            kernel.CloseHandle(handle)
+    if sys.platform.startswith("linux"):
+        try:
+            with open("/proc/%d/stat" % pid, encoding="utf-8", errors="replace") as fh:
+                # Surec adi bosluk ve parantez icerebilir; alanlar son ")" ardindan.
+                return fh.read().rsplit(")", 1)[1].split()[19]
+        except (FileNotFoundError, ProcessLookupError):
+            return ""
+        except (OSError, IndexError):
+            return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return ""
+    except OSError:
+        pass
+    return None
+
+
+def _same_domain(domain):
+    """Kaydin pid'i bu surecten gorulebilir mi? Konteyner ve WSL'inki gorulemez."""
+    if not isinstance(domain, str) or not domain:
+        return True
+    if not domain.startswith(sys.platform + ":"):
+        return False
+    if ":pid:[" not in domain:
+        return True
+    try:
+        return domain.endswith(":" + os.readlink("/proc/self/ns/pid"))
+    except OSError:
+        return False
+
+
+def _is_running(entry):
+    """Kaydin sureci yasiyor mu? Emin olunamazsa ``True``: acik oturum gizlenmesin."""
+    if not _same_domain(entry.get("pidDomain")):
+        return True
+    started = _process_start(entry["pid"])
+    if started is None:
+        return True
+    expected = entry.get("procStart")
+    # Farkliysa pid baska bir surece gecmis; asil surec olmus.
+    return bool(started) and (not expected or str(expected) == started)
+
+
+def open_sessions():
+    """Acik terminal oturumlarinin kimlikleri; bilinemiyorsa ``None``.
+
+    Claude Code acik her oturumu ``sessions/<pid>.json`` dosyasinda tutar: ``/clear``
+    kimligi yeniler, duzgun kapanis dosyayi siler, oldurulen surecinki geride kalir
+    (2.1.358 ile olculdu). Bicim belgeli degil; klasor yoksa ya da bir kayit
+    okunamiyorsa tahmin yurutulmez.
+    """
+    try:
+        names = [n for n in os.listdir(sessions_dir()) if n.endswith(".json")]
+    except OSError:
+        return None
+    found = set()
+    for name in names:
+        try:
+            with open(os.path.join(sessions_dir(), name), encoding="utf-8") as fh:
+                entry = json.load(fh)
+        except FileNotFoundError:
+            continue  # listelemeyle okuma arasinda kapandi
+        except (OSError, ValueError):
+            return None
+        if not (isinstance(entry, dict) and isinstance(entry.get("sessionId"), str)
+                and type(entry.get("pid")) is int and 0 < entry["pid"] < 2 ** 31):
+            return None
+        if _is_running(entry):
+            found.add(entry["sessionId"])
+    return found
 
 
 def _tail(path, limit):
@@ -449,6 +559,7 @@ def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None, long_thresholds=None):
     limits = clean_thresholds(long_thresholds)
     cutoff = now - window_hours * 3600
     events = read_events()
+    opened = open_sessions()
     rows = []
 
     for path in glob.glob(os.path.join(projects_dir(), "*", "*.jsonl")):
@@ -468,6 +579,11 @@ def scan(window_hours=DEFAULT_WINDOW_HOURS, now=None, long_thresholds=None):
         subagents, workflows = _count_children(path)
         event = events.get(sid)
         state, label = classify(idle_seconds, event, parsed["background"])
+        # SessionEnd her zaman yazilmaz; o zaman son olay ("seni bekliyor") kapanan
+        # oturumda takili kalir. Yalniz "cli": otekilerin listeye girdigi dogrulanmadi.
+        if (opened is not None and sid not in opened and parsed["entrypoint"] == "cli"
+                and state not in ("closed", "restarted")):
+            state, label = "closed", "kapandi (kayit yok)"
 
         rec = dict(parsed)
         bg = rec.pop("_bg", [])  # uzaga/render'a gitmez

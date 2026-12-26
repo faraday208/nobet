@@ -7,6 +7,8 @@ kurar ve sahte transcript yazar.
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -561,6 +563,116 @@ class ScanTests(unittest.TestCase):
         events = scan.read_events()
 
         self.assertEqual(["ikinci", "ilk"], sorted(events))
+
+
+class RegistryTests(unittest.TestCase):
+    """Kapanis olayi yazilmayan oturum: Claude Code'un acik oturum listesine bakilir."""
+
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="nobet-test-")
+        os.environ["CLAUDE_HOME"] = self.home
+        self.sessions = os.path.join(self.home, "sessions")
+
+    def tearDown(self):
+        os.environ.pop("CLAUDE_HOME", None)
+        shutil.rmtree(self.home, ignore_errors=True)
+
+    def _session(self, sid, event=IDLE_PROMPT, entrypoint="cli"):
+        path = os.path.join(self.home, "projects", "p", sid + ".jsonl")
+        entry = assistant()
+        if entrypoint:
+            entry["entrypoint"] = entrypoint
+        write_jsonl(path, [entry])
+        old = time.time() - 3600
+        os.utime(path, (old, old))
+        if event:
+            with open(scan.events_path(), "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(dict(event, sid=sid)) + "\n")
+
+    def _register(self, sid, pid, **fields):
+        os.makedirs(self.sessions, exist_ok=True)
+        with open(os.path.join(self.sessions, "%s.json" % pid), "w", encoding="utf-8") as fh:
+            json.dump(dict(fields, pid=pid, sessionId=sid), fh)
+
+    def _states(self):
+        return {r["sid"]: r["state"] for r in scan.scan()}
+
+    def _dead_pid(self):
+        proc = subprocess.Popen([sys.executable, "-c", ""])
+        proc.wait()
+        return proc.pid
+
+    def test_scan_waitingButNotRegistered_isClosed(self):
+        # Hatanin kendisi: kapanan sohbet "seni bekliyor" diye kaliyordu.
+        self._session("kapali")
+        self._session("acik")
+        self._register("acik", os.getpid())
+
+        self.assertEqual({"acik": "waiting", "kapali": "closed"}, self._states())
+
+    def test_scan_emptyRegistry_everyOpenLookingStateIsClosed(self):
+        os.makedirs(self.sessions)
+        self._session("izin", {"event": "Notification", "msg": "Claude needs your permission"})
+        self._session("bitti", {"event": "Stop"})
+        self._session("olaysiz", None)
+
+        self.assertEqual({"closed"}, set(self._states().values()))
+        self.assertEqual("kapandi (kayit yok)", scan.scan()[0]["state_label"])
+
+    def test_scan_noRegistryDirectory_keepsEventState(self):
+        # Listeyi tutmayan Claude Code surumu: bilgi yok, kapandi denemez.
+        self._session("s")
+
+        self.assertEqual({"s": "waiting"}, self._states())
+
+    def test_scan_unreadableRegistryEntry_keepsEventState(self):
+        # Yarim yazilmis kayit bu oturumun olabilir.
+        self._session("s")
+        os.makedirs(self.sessions)
+        for broken in ("{yarim", "[]", '{"pid": 1}', '{"sessionId": "x", "pid": "1"}'):
+            with open(os.path.join(self.sessions, "1.json"), "w", encoding="utf-8") as fh:
+                fh.write(broken)
+            self.assertEqual({"s": "waiting"}, self._states(), broken)
+
+    def test_scan_otherEntrypoints_keepEventState(self):
+        # Masaustu, SDK ve bilinmeyen kaynagin listeye yazildigi dogrulanmadi.
+        os.makedirs(self.sessions)
+        self._session("masaustu", entrypoint="claude-desktop")
+        self._session("sdk", entrypoint="sdk-py")
+        self._session("bilinmeyen", entrypoint=None)
+
+        self.assertEqual({"waiting"}, set(self._states().values()))
+
+    def test_scan_restartedSession_staysRestarted(self):
+        # /clear listeyi yeni kimlige gecirir; eski kimlik "yeniden basladi" kalir.
+        os.makedirs(self.sessions)
+        self._session("eski", {"event": "SessionEnd", "reason": "clear"})
+
+        self.assertEqual({"eski": "restarted"}, self._states())
+
+    def test_scan_registeredButProcessDead_isClosed(self):
+        # Zorla oldurulen surec kaydini silemez.
+        self._session("s")
+        self._register("s", self._dead_pid())
+
+        self.assertEqual({"s": "closed"}, self._states())
+
+    @unittest.skipUnless(os.name == "nt" or sys.platform.startswith("linux"),
+                         "surec baslangici yalniz Windows ve Linux'ta okunur")
+    def test_scan_pidReusedByAnotherProcess_isClosed(self):
+        self._session("s")
+        self._register("s", os.getpid(), procStart="1")
+        self.assertEqual({"s": "closed"}, self._states())
+
+        self._register("s", os.getpid(), procStart=scan._process_start(os.getpid()))
+        self.assertEqual({"s": "waiting"}, self._states())
+
+    def test_scan_processOfAnotherDomain_countsAsOpen(self):
+        # ~/.claude'u paylasan konteynerin ya da WSL'in pid'i buradan gorulemez.
+        self._session("s")
+        self._register("s", self._dead_pid(), pidDomain="baska:makine:pid:[1]")
+
+        self.assertEqual({"s": "waiting"}, self._states())
 
 
 class PulseTests(unittest.TestCase):
