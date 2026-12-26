@@ -24,6 +24,7 @@ oturumlarını sarmalamaz, **token harcamaz**.
 |---|---|
 | `~/.claude/projects/*/*.jsonl` | Başlık, son görev, çalışma dizini, dal, mod, tool dağılımı, bağlam yükü |
 | `~/.claude/session-events.jsonl` | Anlık durum — izin bekliyor mu, durdu mu, kapandı mı (hook yazar) |
+| `~/.claude/sessions/*.json` | Açık terminal oturumları — hâlâ açık mı, cevabını alıp çalışmaya başladı mı |
 
 Transcript'ler kendiliğinden oluşur; hook ise anlık durumları (izin bekliyor,
 seni bekliyor, bitirdi, kapandı…) görünür kılar ve kurulumu isteğe bağlıdır.
@@ -161,13 +162,13 @@ dilde yazılır. Çıktı bir dosyaya ya da pipe'a yönlendirildiğinde UTF-8 ko
 
 Hook, Claude Code'un olaylarını `~/.claude/session-events.jsonl` dosyasına tek
 satır olarak yazar. Pano anlık durumları buradan okur. Hook yoksa pano yalnızca
-"çalışıyor" ve "boşta" der.
+"çalışıyor", "boşta" ve "kapandı" der.
 
 | Panodaki durum | Hangi olaydan |
 |---|---|
 | izin bekliyor, seni bekliyor | `Notification` |
 | bitirdi | `Stop` |
-| kapandı, yeniden başladı | `SessionEnd` |
+| kapandı, yeniden başladı | `SessionEnd` (kapanışı olay yazılmasa da pano açık oturum listesinden anlar) |
 | çalışıyor (bağlam budanırken) | `PreCompact` |
 | (ayrı durum yok) | `SessionStart` — oturum başlangıcı günlüğe yazılır, sınıflandırmada kullanılmaz |
 
@@ -349,9 +350,9 @@ Sıra önemli — aksiyon gerektiren durum her zaman önce gelir:
 
 | Durum | Koşul |
 |---|---|
-| `permission` / `waiting` | Son hook olayı `Notification` |
+| `permission` / `waiting` | Son hook olayı `Notification` ve oturum o andan sonra çalışmaya başlamamış |
 | `restarted` | Son hook olayı `SessionEnd`, gerekçe `clear` / `resume` — oturum aynı terminalde devam ediyor |
-| `closed` | Son hook olayı `SessionEnd`, başka bir gerekçeyle (`exit`, `logout`, …) |
+| `closed` | Son hook olayı `SessionEnd`, başka bir gerekçeyle (`exit`, `logout`, …); ya da terminal oturumu açık oturum listesinde yok veya süreci ölmüş |
 | `running` | Transcript son 45 saniyede yazılmış ya da başlatılan bir arka plan işinin bittiğine dair kayıt yok (transcript en çok 6 saattir sessizse). Bağlam budanırken de (`PreCompact`, en çok 5 dakika) |
 | `done` | Son hook olayı `Stop` |
 | `idle` | Hiçbiri |
@@ -366,8 +367,12 @@ Eşikler [Ayarlar](#-ayarlar) sayfasından değişir (varsayılanlar `src/scan.p
 içindeki `LONG_TASK_SECONDS` sabitindedir).
 
 Kapanan oturum listenin en altında ve solgun tonda gösterilir. `SessionEnd`
-en iyi çabadır: terminal penceresi zorla kapatılırsa hook hiç çalışmaz ve o
-oturum eskisi gibi `idle` görünür.
+en iyi çabadır: süreç zorla öldürülürse hook hiç çalışmaz. Bu yüzden pano Claude
+Code'un açık oturum listesine (`~/.claude/sessions/`) de bakar; listede olmayan ya
+da süreci ölmüş oturum `closed` olur. Aynı listedeki `status` alanı, cevap ya da
+onay verdiğin oturumun tur bitene kadar bekliyor görünmesini önler. Bu dosyaların
+biçimi belgeli değildir; okunamazsa yalnız hook olayları kullanılır. Masaüstü
+uygulamasından ve SDK'dan açılan oturumlar listede yoksa kapanmış sayılmaz.
 
 ### Otomatik oturumlar
 

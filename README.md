@@ -41,8 +41,8 @@ python -m src install         # add the Claude Code hook (optional, recommended)
 python -m src serve --open    # open the board at http://127.0.0.1:8787
 ```
 
-Without the hook Nöbet can only tell "running" from "idle". With it you also see *needs permission*, *waiting for you*,
-*done* and *closed*. The installer backs up your `~/.claude/settings.json`, adds only its own entries, and
+Without the hook Nöbet only sees "running", "idle" and "closed". With it you also see *needs permission*,
+*waiting for you* and *done*. The installer backs up your `~/.claude/settings.json`, adds only its own entries, and
 `python -m src uninstall` removes only those. The hook runs from this folder on Windows, so run `install` again if you
 move it.
 
