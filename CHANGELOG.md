@@ -6,6 +6,15 @@ sürümleme [Semantic Versioning](https://semver.org/lang/tr/) kuralına uyar.
 
 ## [Yayımlanmamış]
 
+## [0.2.1] - 2026-12-26
+
+### Düzeltildi
+- Kapanan sohbet panoda "seni bekliyor" olarak takılı kalmıyor. Kapanış olayı
+  (`SessionEnd`) her zaman yazılmıyor; pano artık Claude Code'un açık oturum listesine
+  (`~/.claude/sessions/`) de bakıyor. Uzak makineler dahil, terminal oturumları için
+- Cevap ya da izin verdiğin oturum, tur bitene kadar bekliyor görünmek yerine hemen
+  "çalışıyor" oluyor
+
 ## [0.2.0] - 2026-12-22
 
 ### Değişti
